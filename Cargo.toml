@@ -1,0 +1,3 @@
+[workspace]
+resolver = "2"
+members = ["midiserde", "midiserde_macros", "midiserde_examples"]

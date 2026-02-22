@@ -1,0 +1,10 @@
+[package]
+name = "midiserde_examples"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+midiserde = { path = "../midiserde", features = ["macros", "base64", "chrono"] }
+miniserde = "0.1"
+chrono = "0.4"
