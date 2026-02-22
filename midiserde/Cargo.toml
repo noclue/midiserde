@@ -2,22 +2,30 @@
 name = "midiserde"
 version = "0.1.0"
 edition = "2021"
+authors = ["Kiril Karaatanasov <karaatanasov@gmail.com>"]
+license = "Apache-2.0"
 description = "When mini isn't enough and serde is too much"
-license = "MIT OR Apache-2.0"
-repository = "https://github.com/noclue/midiserde"
+readme = "../README.md"
+repository = "https://codeberg.org/noclue/midiserde"
+homepage = "https://codeberg.org/noclue/midiserde"
+documentation = "https://docs.rs/midiserde"
+keywords = ["serialization", "json", "miniserde", "derive", "serde"]
+categories = ["encoding::serialization", "development-tools::procedural-macros"]
+exclude = ["target/*", "**/*.rs.bk"]
 
 [dependencies]
 miniserde = "0.1"
 base64 = { version = "0.22", optional = true }
 chrono = { version = "0.4", optional = true }
 
-[dependencies.midiserde_macros]
-path = "../midiserde_macros"
+[dependencies.midi-internal]
+version = "0.1"
+path = "../derive"
 optional = true
 
 [features]
 default = ["macros"]
-macros = ["dep:midiserde_macros"]
+macros = ["dep:midi-internal"]
 base64 = ["dep:base64"]
 chrono = ["dep:chrono"]
 # All optional features for testing
