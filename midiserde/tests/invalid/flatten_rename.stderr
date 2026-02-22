@@ -1,0 +1,5 @@
+error: #[mini(rename)] cannot be used with #[mini(flatten)]; apply rename to the inner struct's fields instead
+  --> tests/invalid/flatten_rename.rs:11:12
+   |
+11 |     inner: Inner,
+   |            ^^^^^

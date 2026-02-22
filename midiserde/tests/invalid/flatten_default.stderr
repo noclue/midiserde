@@ -1,0 +1,5 @@
+error: #[mini(default)] cannot be used with #[mini(flatten)]
+  --> tests/invalid/flatten_default.rs:11:12
+   |
+11 |     inner: Inner,
+   |            ^^^^^

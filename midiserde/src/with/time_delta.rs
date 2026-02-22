@@ -7,7 +7,9 @@
 //!
 //! # Usage
 //!
-//! ```rust,ignore
+//! ```rust
+//! use midiserde::{MidiDeserialize, MidiSerialize};
+//! 
 //! #[derive(MidiDeserialize, MidiSerialize)]
 //! struct Config {
 //!     #[mini(with = "midiserde::with::time_delta")]

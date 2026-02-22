@@ -4,7 +4,9 @@
 
 mod common;
 
-use common::{Basic, WithBase64, WithDefaults};
+use common::{Basic, WithDefaults};
+#[cfg(feature = "base64")]
+use common::WithBase64;
 use midiserde::{from_value, json, to_value};
 
 #[test]
@@ -26,6 +28,7 @@ fn from_value_with_defaults() {
     assert_eq!(v.timeout_ms, 0);
 }
 
+#[cfg(feature = "base64")]
 #[test]
 fn from_value_with_base64() {
     let json_str = r#"{"name": "test", "payload": "SGVsbG8="}"#;
@@ -70,6 +73,7 @@ fn to_value_roundtrip() {
     assert_eq!(original, restored);
 }
 
+#[cfg(feature = "base64")]
 #[test]
 fn to_value_with_base64() {
     let v = WithBase64 {
@@ -81,7 +85,7 @@ fn to_value_with_base64() {
     assert!(j.contains(r#""payload":"SGVsbG8=""#));
 }
 
-/// from_value with invalid base64 payload returns Err, does not panic.
+#[cfg(feature = "base64")]
 #[test]
 fn from_value_invalid_base64() {
     let json_str = r#"{"name": "test", "payload": "!!invalid!!"}"#;

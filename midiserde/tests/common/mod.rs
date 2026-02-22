@@ -17,6 +17,7 @@ pub struct WithDefaults {
     pub timeout_ms: u64,
 }
 
+#[cfg(feature = "base64")]
 #[derive(Debug, PartialEq, MidiDeserialize, MidiSerialize)]
 pub struct WithBase64 {
     pub name: String,

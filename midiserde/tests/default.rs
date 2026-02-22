@@ -33,6 +33,7 @@ fn all_fields() {
 
 // ── with + default ──
 
+#[cfg(feature = "base64")]
 #[derive(Debug, PartialEq, MidiDeserialize, MidiSerialize)]
 struct WithBase64AndDefault {
     name: String,
@@ -40,6 +41,7 @@ struct WithBase64AndDefault {
     payload: Vec<u8>,
 }
 
+#[cfg(feature = "base64")]
 #[test]
 fn with_default_missing() {
     let j = r#"{"name": "no-payload"}"#;
@@ -48,6 +50,7 @@ fn with_default_missing() {
     assert_eq!(v.payload, Vec::<u8>::new());
 }
 
+#[cfg(feature = "base64")]
 #[test]
 fn with_default_present() {
     let j = r#"{"name": "has-payload", "payload": "AQID"}"#;
@@ -95,6 +98,7 @@ fn default_rename_roundtrip() {
 
 // ── default + with + rename (all three) ──
 
+#[cfg(feature = "base64")]
 #[derive(Debug, PartialEq, MidiDeserialize, MidiSerialize)]
 struct WithAllThree {
     #[mini(rename = "id")]
@@ -103,6 +107,7 @@ struct WithAllThree {
     raw: Vec<u8>,
 }
 
+#[cfg(feature = "base64")]
 #[test]
 fn all_three_missing() {
     let j = r#"{"id": "abc"}"#;
@@ -111,6 +116,7 @@ fn all_three_missing() {
     assert_eq!(v.raw, Vec::<u8>::new());
 }
 
+#[cfg(feature = "base64")]
 #[test]
 fn all_three_present() {
     let j = r#"{"id": "xyz", "raw": "SGVsbG8="}"#;
@@ -119,6 +125,7 @@ fn all_three_present() {
     assert_eq!(v.raw, b"Hello");
 }
 
+#[cfg(feature = "base64")]
 #[test]
 fn all_three_roundtrip() {
     let original = WithAllThree {
@@ -130,7 +137,7 @@ fn all_three_roundtrip() {
     assert_eq!(original, parsed);
 }
 
-/// Wrong type for optional field (payload as number) returns Err, does not panic.
+#[cfg(feature = "base64")]
 #[test]
 fn with_default_invalid_payload_type() {
     let j = r#"{"name": "test", "payload": 123}"#;

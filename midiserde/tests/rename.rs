@@ -42,6 +42,7 @@ fn enum_rename() {
 
 // ── with + rename ──
 
+#[cfg(feature = "base64")]
 #[derive(Debug, PartialEq, MidiDeserialize, MidiSerialize)]
 struct WithBase64AndRename {
     name: String,
@@ -49,6 +50,7 @@ struct WithBase64AndRename {
     payload: Vec<u8>,
 }
 
+#[cfg(feature = "base64")]
 #[test]
 fn with_rename_deserialize() {
     let j = r#"{"name": "test", "data": "SGVsbG8="}"#;
@@ -57,6 +59,7 @@ fn with_rename_deserialize() {
     assert_eq!(v.payload, b"Hello");
 }
 
+#[cfg(feature = "base64")]
 #[test]
 fn with_rename_serialize() {
     let v = WithBase64AndRename {

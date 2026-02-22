@@ -5,8 +5,8 @@
 //!
 //! # Features
 //!
-//! - **macros** (default: off) — Enables derive macros `MidiDeserialize` and `MidiSerialize`,
-//!   re-exported here for convenience. Use `midiserde = { version = "0.1", features = ["macros"] }`.
+//! - **macros** (default: on) — Enables derive macros `MidiDeserialize` and `MidiSerialize`,
+//!   re-exported here for convenience. Use `midiserde = { version = "0.1" }`.
 
 pub use miniserde::{Deserialize, Serialize};
 pub use miniserde::json;

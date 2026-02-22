@@ -4,7 +4,9 @@
 //!
 //! # Usage
 //!
-//! ```rust,ignore
+//! ```rust
+//! use midiserde::{MidiDeserialize, MidiSerialize};
+//! 
 //! #[derive(MidiDeserialize, MidiSerialize)]
 //! struct Event {
 //!     #[mini(with = "midiserde::with::timestamp")]

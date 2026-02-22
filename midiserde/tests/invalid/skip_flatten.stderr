@@ -1,0 +1,5 @@
+error: #[mini(skip)] / #[mini(skip_serializing)] / #[mini(skip_deserializing)] cannot be used with #[mini(flatten)]
+  --> tests/invalid/skip_flatten.rs:11:12
+   |
+11 |     inner: Inner,
+   |            ^^^^^

@@ -2,7 +2,9 @@
 //!
 //! # Usage
 //!
-//! ```rust,ignore
+//! ```rust
+//! use midiserde::{MidiDeserialize, MidiSerialize};
+//! 
 //! #[derive(MidiDeserialize, MidiSerialize)]
 //! struct MyStruct {
 //!     #[mini(with = "midiserde::with::base64")]

@@ -16,7 +16,7 @@ path = "../midiserde_macros"
 optional = true
 
 [features]
-default = []
+default = ["macros"]
 macros = ["dep:midiserde_macros"]
 base64 = ["dep:base64"]
 chrono = ["dep:chrono"]
@@ -25,3 +25,4 @@ full = ["macros", "base64", "chrono"]
 
 [dev-dependencies]
 chrono = "0.4"
+trybuild = { version = "1.0", features = ["diff"] }
