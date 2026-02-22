@@ -31,6 +31,39 @@ fn all_fields() {
     assert_eq!(v.timeout_ms, 5000);
 }
 
+// ── custom default function ──
+
+fn default_timeout_ms() -> u64 {
+    5000
+}
+
+#[derive(Debug, PartialEq, Deserialize, Serialize)]
+struct WithCustomDefault {
+    name: String,
+    #[mini(default)]
+    retries: u32,
+    #[mini(default = "default_timeout_ms")]
+    timeout_ms: u64,
+}
+
+#[test]
+fn custom_default_missing() {
+    let j = r#"{"name": "partial"}"#;
+    let v: WithCustomDefault = json::from_str(j).unwrap();
+    assert_eq!(v.name, "partial");
+    assert_eq!(v.retries, 0);
+    assert_eq!(v.timeout_ms, 5000);
+}
+
+#[test]
+fn custom_default_present() {
+    let j = r#"{"name": "full", "retries": 3, "timeout_ms": 1000}"#;
+    let v: WithCustomDefault = json::from_str(j).unwrap();
+    assert_eq!(v.name, "full");
+    assert_eq!(v.retries, 3);
+    assert_eq!(v.timeout_ms, 1000);
+}
+
 // ── with + default ──
 
 #[cfg(feature = "base64")]

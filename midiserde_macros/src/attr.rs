@@ -1,7 +1,16 @@
 //! Attribute parsing for #[mini(...)] attributes.
 
 use proc_macro2::Ident;
-use syn::{spanned::Spanned, Attribute, Field, LitStr, Result, Type, Variant};
+use syn::{spanned::Spanned, Attribute, Field, LitStr, Path, Result, Type, Variant};
+
+/// How to fill a field when it is missing during deserialization.
+#[derive(Clone)]
+pub enum DefaultKind {
+    /// Use `Default::default()`.
+    Standard,
+    /// Use a custom function `fn() -> T`.
+    Custom(Path),
+}
 
 /// Returns true if the type is HashMap<K, V> or BTreeMap<K, V> (flatten map types).
 pub fn is_flatten_map_type(ty: &Type) -> bool {
@@ -37,7 +46,7 @@ pub fn validate_flatten_field(
             "#[mini(rename)] cannot be used with #[mini(flatten)]; apply rename to the inner struct's fields instead",
         ));
     }
-    if attrs.default {
+    if attrs.default.is_some() {
         return Err(syn::Error::new(
             field_span,
             "#[mini(default)] cannot be used with #[mini(flatten)]",
@@ -76,7 +85,8 @@ pub struct FieldAttrs {
     pub rename: Option<String>,
     /// True if user explicitly wrote #[mini(rename = "...")] (used to reject rename+flatten).
     pub rename_explicit: bool,
-    pub default: bool,
+    /// `Some(kind)` when #[mini(default)] or #[mini(default = "path")] is present.
+    pub default: Option<DefaultKind>,
     pub with: Option<String>,
     /// True if #[mini(flatten)] is present.
     pub flatten: bool,
@@ -107,7 +117,15 @@ fn parse_field_attrs(attrs: &[Attribute]) -> Result<FieldAttrs> {
                 result.rename_explicit = true;
                 Ok(())
             } else if meta.path.is_ident("default") {
-                result.default = true;
+                if result.default.is_some() {
+                    return Err(meta.error("duplicate default attribute"));
+                }
+                result.default = Some(if let Ok(value) = meta.value() {
+                    let s: LitStr = value.parse()?;
+                    DefaultKind::Custom(syn::parse_str(&s.value())?)
+                } else {
+                    DefaultKind::Standard
+                });
                 Ok(())
             } else if meta.path.is_ident("with") {
                 let s: LitStr = meta.value()?.parse()?;
@@ -153,7 +171,7 @@ fn parse_field_attrs(attrs: &[Attribute]) -> Result<FieldAttrs> {
                 Ok(())
             } else {
                 Err(meta.error(
-                    "unsupported attribute; expected rename, default, with, flatten, skip, skip_serializing, skip_deserializing, or skip_serializing_if",
+                    "unsupported attribute; expected rename, default, default = \"path\", with, flatten, skip, skip_serializing, skip_deserializing, or skip_serializing_if",
                 ))
             }
         })?;

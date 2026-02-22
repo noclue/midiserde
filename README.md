@@ -55,7 +55,9 @@ All attributes use the `#[mini(...)]` namespace. See `midiserde_examples` for fu
 
 **`#[mini(rename = "json_key")]`** — Map a different JSON key to this field (or enum variant). Useful for camelCase APIs (`displayName`) or API naming conventions.
 
-**`#[mini(default)]`** — When the field is missing during deserialization, use `Default::default()`. Requires `T: Default`. *Note: unlike serde, midiserde does not support a custom default function path; it always uses `Default::default()`.*
+**`#[mini(default)]`** — When the field is missing during deserialization, use `Default::default()`. Requires `T: Default`.
+
+**`#[mini(default = "path::to::func")]`** — When the field is missing, call a custom function `fn() -> T` instead of `Default::default()`. The function path must be a valid Rust path (e.g. `default_timeout_ms` or `my_module::defaults::retries`). No `T: Default` bound is required.
 
 **`#[mini(with = "module::path")]`** — Custom serialization/deserialization. The module must provide `begin(out: &mut Option<T>) -> &mut dyn Visitor` and `serialize(value: &T) -> Fragment`. See the built-in `with` modules or `custom_with` example.
 

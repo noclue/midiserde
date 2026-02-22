@@ -3,13 +3,29 @@
 //! Generates code compatible with miniserde's Deserialize trait, using
 //! ::core:: types instead of miniserde's private module.
 
-use crate::{attr, bound, fallback};
+use crate::{attr, attr::DefaultKind, bound, fallback};
 use proc_macro2::{Span, TokenStream};
 use quote::quote;
 use syn::{
     parse_quote, spanned::Spanned, Data, DataEnum, DataStruct, DeriveInput, Error, Fields,
     FieldsNamed, Result,
 };
+
+/// Token stream for the default value when a field is missing. Returns None if field has no default.
+fn default_fill_expr(
+    default: &Option<DefaultKind>,
+    skip_deserializing: bool,
+) -> Option<TokenStream> {
+    if skip_deserializing {
+        Some(quote! { ::core::default::Default::default })
+    } else if let Some(DefaultKind::Standard) = default {
+        Some(quote! { ::core::default::Default::default })
+    } else if let Some(DefaultKind::Custom(path)) = default {
+        Some(quote! { #path })
+    } else {
+        None
+    }
+}
 
 /// Generate (state_body, key_match_body, finish_body) for structs with flatten.
 fn generate_flatten_bodies(
@@ -86,9 +102,9 @@ fn generate_flatten_bodies(
     // Extract direct fields
     for f in direct_fields.iter() {
         let name = f.ident;
-        if f.default || f.skip_deserializing {
+        if let Some(expr) = default_fill_expr(&f.default, f.skip_deserializing) {
             finish_parts.push(quote! {
-                let #name = self.#name.take().unwrap_or_else(::core::default::Default::default);
+                let #name = self.#name.take().unwrap_or_else(#expr);
             });
         } else {
             finish_parts.push(quote! {
@@ -199,7 +215,7 @@ struct FieldInfo<'a> {
     ty: &'a syn::Type,
     json_name: String,
     rename_explicit: bool,
-    default: bool,
+    default: Option<DefaultKind>,
     with: Option<syn::Path>,
     flatten: bool,
     flatten_fields: Option<Vec<String>>,
@@ -252,7 +268,7 @@ pub fn derive_struct(input: &DeriveInput, fields: &FieldsNamed) -> Result<TokenS
         let fake_attrs = attr::FieldAttrs {
             rename: Some(f.json_name.clone()),
             rename_explicit: f.rename_explicit,
-            default: f.default,
+            default: f.default.clone(),
             with: if f.with.is_some() { Some(String::new()) } else { None },
             flatten: true,
             flatten_fields: f.flatten_fields.clone(),
@@ -269,7 +285,9 @@ pub fn derive_struct(input: &DeriveInput, fields: &FieldsNamed) -> Result<TokenS
     let fieldty: Vec<_> = field_info.iter().map(|f| f.ty).collect();
     let default_bounds: Vec<syn::WherePredicate> = field_info
         .iter()
-        .filter(|f| f.default || f.skip_deserializing)
+        .filter(|f| {
+            f.skip_deserializing || matches!(f.default, Some(DefaultKind::Standard))
+        })
         .map(|f| {
             let ty = f.ty;
             parse_quote!(#ty: ::core::default::Default)
@@ -347,9 +365,9 @@ pub fn derive_struct(input: &DeriveInput, fields: &FieldsNamed) -> Result<TokenS
             .iter()
             .map(|f| {
                 let name = f.ident;
-                if f.default || f.skip_deserializing {
+                if let Some(expr) = default_fill_expr(&f.default, f.skip_deserializing) {
                     quote! {
-                        let #name = self.#name.take().unwrap_or_else(::core::default::Default::default);
+                        let #name = self.#name.take().unwrap_or_else(#expr);
                     }
                 } else {
                     quote! {
