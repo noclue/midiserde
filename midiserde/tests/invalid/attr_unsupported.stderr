@@ -1,5 +1,5 @@
-error: unsupported attribute; expected rename, default, with, flatten, skip, skip_serializing, or skip_deserializing
+error: unsupported attribute; expected rename, default, with, flatten, skip, skip_serializing, skip_deserializing, or skip_serializing_if
  --> tests/invalid/attr_unsupported.rs:5:12
   |
-5 |     #[mini(skip_serializing_if = "Option::is_none")]
-  |            ^^^^^^^^^^^^^^^^^^^
+5 |     #[mini(tag = "type")]
+  |            ^^^

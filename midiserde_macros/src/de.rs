@@ -258,6 +258,7 @@ pub fn derive_struct(input: &DeriveInput, fields: &FieldsNamed) -> Result<TokenS
             flatten_fields: f.flatten_fields.clone(),
             skip_serializing: f.skip_serializing,
             skip_deserializing: f.skip_deserializing,
+            skip_serializing_if: None,
         };
         attr::validate_flatten_field(&fake_attrs, f.ty, f.ty.span(), is_last)?;
     }

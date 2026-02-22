@@ -85,6 +85,7 @@ pub struct FieldAttrs {
     pub flatten_fields: Option<Vec<String>>,
     pub skip_serializing: bool,
     pub skip_deserializing: bool,
+    pub skip_serializing_if: Option<syn::Path>,
 }
 
 /// Find #[mini(...)] attributes on a field.
@@ -143,9 +144,16 @@ fn parse_field_attrs(attrs: &[Attribute]) -> Result<FieldAttrs> {
             } else if meta.path.is_ident("skip_deserializing") {
                 result.skip_deserializing = true;
                 Ok(())
+            } else if meta.path.is_ident("skip_serializing_if") {
+                let s: LitStr = meta.value()?.parse()?;
+                if result.skip_serializing_if.is_some() {
+                    return Err(meta.error("duplicate skip_serializing_if attribute"));
+                }
+                result.skip_serializing_if = Some(syn::parse_str(&s.value())?);
+                Ok(())
             } else {
                 Err(meta.error(
-                    "unsupported attribute; expected rename, default, with, flatten, skip, skip_serializing, or skip_deserializing",
+                    "unsupported attribute; expected rename, default, with, flatten, skip, skip_serializing, skip_deserializing, or skip_serializing_if",
                 ))
             }
         })?;
@@ -154,8 +162,14 @@ fn parse_field_attrs(attrs: &[Attribute]) -> Result<FieldAttrs> {
     Ok(result)
 }
 
-/// Validate skip field: cannot combine skip with with.
+/// Validate skip field: cannot combine skip with with; skip_serializing_if with skip_serializing.
 pub fn validate_skip_field(attrs: &FieldAttrs, field_span: proc_macro2::Span) -> Result<()> {
+    if attrs.skip_serializing && attrs.skip_serializing_if.is_some() {
+        return Err(syn::Error::new(
+            field_span,
+            "#[mini(skip_serializing_if)] cannot be used with #[mini(skip_serializing)] or #[mini(skip)]",
+        ));
+    }
     if attrs.with.is_none() {
         return Ok(());
     }

@@ -15,22 +15,35 @@ fn generate_normal_ser(field_info: &[FieldInfo]) -> (TokenStream,) {
         .enumerate()
         .map(|(i, f)| {
             let json_key = &f.json_name;
-            if f.with.is_some() {
+            let field_ident = f.ident;
+            let body = if f.with.is_some() {
                 let field_name = format_ident!("__with_{}", f.ident);
                 quote! {
-                    #i => ::core::option::Option::Some((
+                    ::core::option::Option::Some((
                         ::std::borrow::Cow::Borrowed(#json_key),
                         &self.#field_name,
-                    )),
+                    ))
                 }
             } else {
-                let field_ident = f.ident;
                 quote! {
-                    #i => ::core::option::Option::Some((
+                    ::core::option::Option::Some((
                         ::std::borrow::Cow::Borrowed(#json_key),
                         &self.data.#field_ident,
-                    )),
+                    ))
                 }
+            };
+            if let Some(ref path) = f.skip_serializing_if {
+                quote! {
+                    #i => {
+                        let __val = &self.data.#field_ident;
+                        if #path(__val) {
+                            return self.next();
+                        }
+                        #body
+                    },
+                }
+            } else {
+                quote! { #i => #body, }
             }
         })
         .collect();
@@ -60,22 +73,37 @@ fn generate_flatten_ser(field_info: &[FieldInfo]) -> (TokenStream, TokenStream, 
     {
         if f.flatten {
             let ident = f.ident;
-            state_arms.push(quote! {
-                #i => {
-                    let __val = midiserde::to_value(&self.data.#ident);
-                    if let miniserde::json::Value::Object(__obj) = __val {
-                        self.__flatten_map_entries = ::core::option::Option::Some(
-                            __obj.into_iter().collect::<::std::vec::Vec<_>>(),
-                        );
-                        self.__flatten_map_idx = 0;
+            let flatten_body = quote! {
+                let __val = midiserde::to_value(&self.data.#ident);
+                if let miniserde::json::Value::Object(__obj) = __val {
+                    self.__flatten_map_entries = ::core::option::Option::Some(
+                        __obj.into_iter().collect::<::std::vec::Vec<_>>(),
+                    );
+                    self.__flatten_map_idx = 0;
+                    return self.next();
+                }
+                ::core::option::Option::None
+            };
+            let arm_body = if let Some(ref path) = f.skip_serializing_if {
+                quote! {
+                    let __val = &self.data.#ident;
+                    if #path(__val) {
                         return self.next();
                     }
-                    ::core::option::Option::None
+                    #flatten_body
                 }
+            } else {
+                flatten_body
+            };
+            state_arms.push(quote! {
+                #i => {
+                    #arm_body
+                },
             });
         } else {
             let json_key = &f.json_name;
-            let entry = if f.with.is_some() {
+            let field_ident = f.ident;
+            let entry_body = if f.with.is_some() {
                 let field_name = format_ident!("__with_{}", f.ident);
                 quote! {
                     ::core::option::Option::Some((
@@ -84,7 +112,6 @@ fn generate_flatten_ser(field_info: &[FieldInfo]) -> (TokenStream, TokenStream, 
                     ))
                 }
             } else {
-                let field_ident = f.ident;
                 quote! {
                     ::core::option::Option::Some((
                         ::std::borrow::Cow::Borrowed(#json_key),
@@ -92,8 +119,19 @@ fn generate_flatten_ser(field_info: &[FieldInfo]) -> (TokenStream, TokenStream, 
                     ))
                 }
             };
+            let arm_body = if let Some(ref path) = f.skip_serializing_if {
+                quote! {
+                    let __val = &self.data.#field_ident;
+                    if #path(__val) {
+                        return self.next();
+                    }
+                    #entry_body
+                }
+            } else {
+                entry_body
+            };
             state_arms.push(quote! {
-                #i => #entry,
+                #i => #arm_body,
             });
         }
     }
@@ -180,6 +218,7 @@ struct FieldInfo<'a> {
     with: Option<syn::Path>,
     flatten: bool,
     skip_serializing: bool,
+    skip_serializing_if: Option<syn::Path>,
 }
 
 fn derive_struct(input: &DeriveInput, fields: &FieldsNamed) -> Result<TokenStream> {
@@ -203,6 +242,7 @@ fn derive_struct(input: &DeriveInput, fields: &FieldsNamed) -> Result<TokenStrea
                 with: with_path,
                 flatten: attrs.flatten,
                 skip_serializing: attrs.skip_serializing,
+                skip_serializing_if: attrs.skip_serializing_if.clone(),
             })
         })
         .collect::<Result<_>>()?;
