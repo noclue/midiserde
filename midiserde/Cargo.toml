@@ -10,7 +10,7 @@ repository = "https://codeberg.org/noclue/midiserde"
 homepage = "https://codeberg.org/noclue/midiserde"
 documentation = "https://docs.rs/midiserde"
 keywords = ["serialization", "json", "miniserde", "derive", "serde"]
-categories = ["encoding::serialization", "development-tools::procedural-macros"]
+categories = ["encoding", "development-tools::build-utils"]
 exclude = ["target/*", "**/*.rs.bk"]
 
 [dependencies]
