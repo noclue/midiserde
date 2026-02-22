@@ -4,18 +4,18 @@
 //!
 //! See https://serde.rs/attr-flatten.html for the serde equivalent.
 
-use midiserde::{from_value, json, to_value, MidiDeserialize, MidiSerialize};
+use midiserde::{from_value, json, to_value, Deserialize, Serialize};
 use std::collections::HashMap;
 
 // Factor out grouped keys (e.g. pagination metadata)
-#[derive(Debug, MidiDeserialize, MidiSerialize)]
+#[derive(Debug, Deserialize, Serialize)]
 struct Pagination {
     limit: u64,
     offset: u64,
     total: u64,
 }
 
-#[derive(Debug, MidiDeserialize, MidiSerialize)]
+#[derive(Debug, Deserialize, Serialize)]
 struct UsersResponse {
     users: Vec<String>,
     #[mini(flatten)]
@@ -23,7 +23,7 @@ struct UsersResponse {
 }
 
 // Capture unknown fields
-#[derive(Debug, MidiDeserialize, MidiSerialize)]
+#[derive(Debug, Deserialize, Serialize)]
 struct UserWithExtra {
     id: String,
     username: String,
@@ -32,7 +32,7 @@ struct UserWithExtra {
 }
 
 // Extended: factor out struct + capture unknown (field list required before map)
-#[derive(Debug, MidiDeserialize, MidiSerialize)]
+#[derive(Debug, Deserialize, Serialize)]
 struct UsersWithExtra {
     users: Vec<String>,
     #[mini(flatten = "limit, offset, total")]

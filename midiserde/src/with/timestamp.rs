@@ -5,9 +5,9 @@
 //! # Usage
 //!
 //! ```rust
-//! use midiserde::{MidiDeserialize, MidiSerialize};
-//! 
-//! #[derive(MidiDeserialize, MidiSerialize)]
+//! use midiserde::{Deserialize, Serialize};
+//!
+//! #[derive(Deserialize, Serialize)]
 //! struct Event {
 //!     #[mini(with = "midiserde::with::timestamp")]
 //!     created_at: chrono::DateTime<chrono::Utc>,

@@ -4,9 +4,9 @@
 //!
 //! Run with: `cargo run -p midiserde_examples --example rename`
 
-use midiserde::{json, MidiDeserialize, MidiSerialize};
+use midiserde::{json, Deserialize, Serialize};
 
-#[derive(Debug, PartialEq, MidiDeserialize, MidiSerialize)]
+#[derive(Debug, PartialEq, Deserialize, Serialize)]
 struct ApiResponse {
     #[mini(rename = "displayName")]
     display_name: String,
@@ -14,7 +14,7 @@ struct ApiResponse {
     count: u32,
 }
 
-#[derive(Debug, PartialEq, MidiDeserialize, MidiSerialize)]
+#[derive(Debug, PartialEq, Deserialize, Serialize)]
 enum Tag {
     A,
     #[mini(rename = "renamedB")]

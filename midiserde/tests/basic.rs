@@ -2,9 +2,9 @@
 //!
 //! Run: `cargo test -p midiserde --features full basic`
 
-use midiserde::{json, MidiDeserialize, MidiSerialize};
+use midiserde::{json, Deserialize, Serialize};
 
-#[derive(Debug, PartialEq, MidiDeserialize, MidiSerialize)]
+#[derive(Debug, PartialEq, Deserialize, Serialize)]
 struct Basic {
     name: String,
     count: u32,

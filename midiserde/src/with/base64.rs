@@ -3,9 +3,9 @@
 //! # Usage
 //!
 //! ```rust
-//! use midiserde::{MidiDeserialize, MidiSerialize};
-//! 
-//! #[derive(MidiDeserialize, MidiSerialize)]
+//! use midiserde::{Deserialize, Serialize};
+//!
+//! #[derive(Deserialize, Serialize)]
 //! struct MyStruct {
 //!     #[mini(with = "midiserde::with::base64")]
 //!     payload: Vec<u8>,

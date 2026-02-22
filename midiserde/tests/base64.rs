@@ -11,9 +11,9 @@ fn base64_feature_disabled() {
 
 #[cfg(feature = "base64")]
 mod tests {
-    use midiserde::{json, MidiDeserialize, MidiSerialize};
+    use midiserde::{json, Deserialize, Serialize};
 
-    #[derive(Debug, PartialEq, MidiDeserialize, MidiSerialize)]
+    #[derive(Debug, PartialEq, Deserialize, Serialize)]
     struct WithBase64 {
         name: String,
         #[mini(with = "midiserde::with::base64")]

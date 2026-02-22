@@ -2,7 +2,7 @@
 //!
 //! Run: `cargo test -p midiserde --features full custom_with`
 
-use midiserde::{json, MidiDeserialize, MidiSerialize};
+use midiserde::{json, Deserialize, Serialize};
 
 mod string_as_f64 {
     use miniserde::de::Visitor;
@@ -36,7 +36,7 @@ mod string_as_f64 {
     }
 }
 
-#[derive(Debug, PartialEq, MidiDeserialize, MidiSerialize)]
+#[derive(Debug, PartialEq, Deserialize, Serialize)]
 struct Quote {
     symbol: String,
     #[mini(with = "string_as_f64")]

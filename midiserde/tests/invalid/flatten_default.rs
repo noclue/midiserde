@@ -1,11 +1,11 @@
-use midiserde::{MidiDeserialize, MidiSerialize};
+use midiserde::{Deserialize, Serialize};
 
-#[derive(Debug, Default, MidiDeserialize, MidiSerialize)]
+#[derive(Debug, Default, Deserialize, Serialize)]
 struct Inner {
     x: i32,
 }
 
-#[derive(Debug, MidiDeserialize, MidiSerialize)]
+#[derive(Debug, Deserialize, Serialize)]
 struct Outer {
     #[mini(flatten, default)]
     inner: Inner,

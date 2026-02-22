@@ -8,9 +8,9 @@
 //! # Usage
 //!
 //! ```rust
-//! use midiserde::{MidiDeserialize, MidiSerialize};
-//! 
-//! #[derive(MidiDeserialize, MidiSerialize)]
+//! use midiserde::{Deserialize, Serialize};
+//!
+//! #[derive(Deserialize, Serialize)]
 //! struct Config {
 //!     #[mini(with = "midiserde::with::time_delta")]
 //!     timeout: chrono::TimeDelta,

@@ -4,9 +4,9 @@
 //!
 //! See https://serde.rs/field-attrs.html#skip_serializing_if for the serde equivalent.
 
-use midiserde::{json, MidiDeserialize, MidiSerialize};
+use midiserde::{json, Deserialize, Serialize};
 
-#[derive(Debug, MidiDeserialize, MidiSerialize)]
+#[derive(Debug, Deserialize, Serialize)]
 struct Resource {
     name: String,
     #[mini(skip_serializing_if = "Option::is_none")]

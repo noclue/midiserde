@@ -11,9 +11,9 @@
 //! - **Conditional deserialization**: Inspect or transform the `Value` before
 //!   committing to a specific Rust type.
 
-use midiserde::{from_value, json, to_value, MidiDeserialize, MidiSerialize};
+use midiserde::{from_value, json, to_value, Deserialize, Serialize};
 
-#[derive(Debug, MidiDeserialize, MidiSerialize)]
+#[derive(Debug, Deserialize, Serialize)]
 struct Dog {
     name: String,
     breed: String,

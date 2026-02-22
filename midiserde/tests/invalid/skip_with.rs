@@ -1,6 +1,6 @@
-use midiserde::{MidiDeserialize, MidiSerialize};
+use midiserde::{Deserialize, Serialize};
 
-#[derive(Debug, MidiDeserialize, MidiSerialize)]
+#[derive(Debug, Deserialize, Serialize)]
 struct S {
     #[mini(skip_serializing, with = "midiserde::with::base64")]
     payload: Vec<u8>,

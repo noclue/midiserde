@@ -4,9 +4,9 @@
 //!
 //! Run with: `cargo run -p midiserde_examples --example base64`
 
-use midiserde::{json, MidiDeserialize, MidiSerialize};
+use midiserde::{json, Deserialize, Serialize};
 
-#[derive(Debug, PartialEq, MidiDeserialize, MidiSerialize)]
+#[derive(Debug, PartialEq, Deserialize, Serialize)]
 struct WithPayload {
     name: String,
     #[mini(with = "midiserde::with::base64")]

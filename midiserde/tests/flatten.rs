@@ -2,12 +2,12 @@
 //!
 //! Run: `cargo test -p midiserde --features full flatten`
 
-use midiserde::{from_value, json, to_value, MidiDeserialize, MidiSerialize};
+use midiserde::{from_value, json, to_value, Deserialize, Serialize};
 use std::collections::HashMap;
 
 // --- Use case 1: Capture unknown fields ---
 
-#[derive(Debug, MidiDeserialize, MidiSerialize)]
+#[derive(Debug, Deserialize, Serialize)]
 struct UserWithExtra {
     id: String,
     username: String,
@@ -45,14 +45,14 @@ fn flatten_capture_roundtrip() {
 
 // --- Use case 2: Factor out grouped keys ---
 
-#[derive(Debug, PartialEq, MidiDeserialize, MidiSerialize)]
+#[derive(Debug, PartialEq, Deserialize, Serialize)]
 struct Pagination {
     limit: u64,
     offset: u64,
     total: u64,
 }
 
-#[derive(Debug, PartialEq, MidiDeserialize, MidiSerialize)]
+#[derive(Debug, PartialEq, Deserialize, Serialize)]
 struct UsersPaginated {
     users: Vec<String>,
     #[mini(flatten)]
@@ -72,7 +72,7 @@ fn flatten_factor_out_struct() {
 
 // --- Use case 3: Combination (pagination + extra fields) ---
 
-#[derive(Debug, MidiDeserialize, MidiSerialize)]
+#[derive(Debug, Deserialize, Serialize)]
 struct UsersWithExtra {
     users: Vec<String>,
     #[mini(flatten = "limit, offset, total")]

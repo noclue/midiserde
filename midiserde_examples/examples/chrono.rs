@@ -8,23 +8,23 @@
 //! Run with: `cargo run -p midiserde_examples --example chrono`
 
 use chrono::TimeZone;
-use midiserde::{json, MidiDeserialize, MidiSerialize};
+use midiserde::{json, Deserialize, Serialize};
 
-#[derive(Debug, PartialEq, MidiDeserialize, MidiSerialize)]
+#[derive(Debug, PartialEq, Deserialize, Serialize)]
 struct EventRfc3339 {
     name: String,
     #[mini(with = "midiserde::with::rfc3339")]
     created_at: chrono::DateTime<chrono::Utc>,
 }
 
-#[derive(Debug, PartialEq, MidiDeserialize, MidiSerialize)]
+#[derive(Debug, PartialEq, Deserialize, Serialize)]
 struct EventTimestamp {
     name: String,
     #[mini(with = "midiserde::with::timestamp")]
     created_at: chrono::DateTime<chrono::Utc>,
 }
 
-#[derive(Debug, PartialEq, MidiDeserialize, MidiSerialize)]
+#[derive(Debug, PartialEq, Deserialize, Serialize)]
 struct Config {
     name: String,
     #[mini(with = "midiserde::with::time_delta")]

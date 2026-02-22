@@ -12,23 +12,23 @@ fn chrono_feature_disabled() {
 #[cfg(feature = "chrono")]
 mod tests {
     use chrono::TimeZone;
-    use midiserde::{json, MidiDeserialize, MidiSerialize};
+    use midiserde::{json, Deserialize, Serialize};
 
-    #[derive(Debug, PartialEq, MidiDeserialize, MidiSerialize)]
+    #[derive(Debug, PartialEq, Deserialize, Serialize)]
     struct WithRfc3339 {
         name: String,
         #[mini(with = "midiserde::with::rfc3339")]
         created_at: chrono::DateTime<chrono::Utc>,
     }
 
-    #[derive(Debug, PartialEq, MidiDeserialize, MidiSerialize)]
+    #[derive(Debug, PartialEq, Deserialize, Serialize)]
     struct WithTimestamp {
         name: String,
         #[mini(with = "midiserde::with::timestamp")]
         created_at: chrono::DateTime<chrono::Utc>,
     }
 
-    #[derive(Debug, PartialEq, MidiDeserialize, MidiSerialize)]
+    #[derive(Debug, PartialEq, Deserialize, Serialize)]
     struct WithTimeDelta {
         name: String,
         #[mini(with = "midiserde::with::time_delta")]

@@ -2,9 +2,9 @@
 //!
 //! Run: `cargo test -p midiserde --features full default`
 
-use midiserde::{json, MidiDeserialize, MidiSerialize};
+use midiserde::{json, Deserialize, Serialize};
 
-#[derive(Debug, PartialEq, MidiDeserialize, MidiSerialize)]
+#[derive(Debug, PartialEq, Deserialize, Serialize)]
 struct WithDefaults {
     name: String,
     #[mini(default)]
@@ -34,7 +34,7 @@ fn all_fields() {
 // ── with + default ──
 
 #[cfg(feature = "base64")]
-#[derive(Debug, PartialEq, MidiDeserialize, MidiSerialize)]
+#[derive(Debug, PartialEq, Deserialize, Serialize)]
 struct WithBase64AndDefault {
     name: String,
     #[mini(with = "midiserde::with::base64", default)]
@@ -61,7 +61,7 @@ fn with_default_present() {
 
 // ── default + rename ──
 
-#[derive(Debug, PartialEq, MidiDeserialize, MidiSerialize)]
+#[derive(Debug, PartialEq, Deserialize, Serialize)]
 struct WithDefaultAndRename {
     #[mini(rename = "display_name")]
     display_name: String,
@@ -99,7 +99,7 @@ fn default_rename_roundtrip() {
 // ── default + with + rename (all three) ──
 
 #[cfg(feature = "base64")]
-#[derive(Debug, PartialEq, MidiDeserialize, MidiSerialize)]
+#[derive(Debug, PartialEq, Deserialize, Serialize)]
 struct WithAllThree {
     #[mini(rename = "id")]
     id: String,

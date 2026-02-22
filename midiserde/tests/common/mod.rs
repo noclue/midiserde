@@ -1,14 +1,14 @@
 //! Shared types used across integration tests.
 
-use midiserde::{MidiDeserialize, MidiSerialize};
+use midiserde::{Deserialize, Serialize};
 
-#[derive(Debug, PartialEq, MidiDeserialize, MidiSerialize)]
+#[derive(Debug, PartialEq, Deserialize, Serialize)]
 pub struct Basic {
     pub name: String,
     pub count: u32,
 }
 
-#[derive(Debug, PartialEq, MidiDeserialize, MidiSerialize)]
+#[derive(Debug, PartialEq, Deserialize, Serialize)]
 pub struct WithDefaults {
     pub name: String,
     #[mini(default)]
@@ -18,7 +18,7 @@ pub struct WithDefaults {
 }
 
 #[cfg(feature = "base64")]
-#[derive(Debug, PartialEq, MidiDeserialize, MidiSerialize)]
+#[derive(Debug, PartialEq, Deserialize, Serialize)]
 pub struct WithBase64 {
     pub name: String,
     #[mini(with = "midiserde::with::base64")]

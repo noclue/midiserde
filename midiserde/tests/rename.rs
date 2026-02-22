@@ -2,9 +2,9 @@
 //!
 //! Run: `cargo test -p midiserde --features full rename`
 
-use midiserde::{json, MidiDeserialize, MidiSerialize};
+use midiserde::{json, Deserialize, Serialize};
 
-#[derive(Debug, PartialEq, MidiDeserialize, MidiSerialize)]
+#[derive(Debug, PartialEq, Deserialize, Serialize)]
 struct WithRename {
     #[mini(rename = "displayName")]
     display_name: String,
@@ -12,7 +12,7 @@ struct WithRename {
     count: u32,
 }
 
-#[derive(Debug, PartialEq, MidiDeserialize, MidiSerialize)]
+#[derive(Debug, PartialEq, Deserialize, Serialize)]
 enum Tag {
     A,
     #[mini(rename = "renamedB")]
@@ -43,7 +43,7 @@ fn enum_rename() {
 // ── with + rename ──
 
 #[cfg(feature = "base64")]
-#[derive(Debug, PartialEq, MidiDeserialize, MidiSerialize)]
+#[derive(Debug, PartialEq, Deserialize, Serialize)]
 struct WithBase64AndRename {
     name: String,
     #[mini(with = "midiserde::with::base64", rename = "data")]

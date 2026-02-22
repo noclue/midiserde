@@ -2,9 +2,9 @@
 //!
 //! Run: `cargo test -p midiserde skip_serializing_if`
 
-use midiserde::{from_value, json, to_value, MidiDeserialize, MidiSerialize};
+use midiserde::{from_value, json, to_value, Deserialize, Serialize};
 
-#[derive(Debug, PartialEq, MidiDeserialize, MidiSerialize)]
+#[derive(Debug, PartialEq, Deserialize, Serialize)]
 struct WithOptionSkip {
     name: String,
     #[mini(skip_serializing_if = "Option::is_none")]
@@ -33,7 +33,7 @@ fn option_is_none_includes_when_some() {
     assert!(j.contains(r#""friend":"charlie""#));
 }
 
-#[derive(Debug, PartialEq, MidiDeserialize, MidiSerialize)]
+#[derive(Debug, PartialEq, Deserialize, Serialize)]
 struct WithVecSkip {
     name: String,
     #[mini(skip_serializing_if = "Vec::is_empty")]
@@ -65,7 +65,7 @@ fn is_empty_str(s: &str) -> bool {
     s.is_empty()
 }
 
-#[derive(Debug, PartialEq, MidiDeserialize, MidiSerialize)]
+#[derive(Debug, PartialEq, Deserialize, Serialize)]
 struct WithCustomSkip {
     name: String,
     #[mini(skip_serializing_if = "crate::is_empty_str")]

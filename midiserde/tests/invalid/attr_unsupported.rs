@@ -1,6 +1,6 @@
-use midiserde::MidiSerialize;
+use midiserde::Serialize;
 
-#[derive(MidiSerialize)]
+#[derive(Serialize)]
 struct S {
     #[mini(tag = "type")]
     x: i32,

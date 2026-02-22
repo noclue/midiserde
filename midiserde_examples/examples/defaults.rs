@@ -2,9 +2,9 @@
 //!
 //! Run with: `cargo run -p midiserde_examples --example defaults`
 
-use midiserde::{json, MidiDeserialize, MidiSerialize};
+use midiserde::{json, Deserialize, Serialize};
 
-#[derive(Debug, PartialEq, MidiDeserialize, MidiSerialize)]
+#[derive(Debug, PartialEq, Deserialize, Serialize)]
 struct Config {
     name: String,
     #[mini(default)]

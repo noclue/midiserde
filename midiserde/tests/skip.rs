@@ -2,11 +2,11 @@
 //!
 //! Run: `cargo test -p midiserde skip`
 
-use midiserde::{from_value, json, to_value, MidiDeserialize, MidiSerialize};
+use midiserde::{from_value, json, to_value, Deserialize, Serialize};
 
 // ── skip_serializing ──
 
-#[derive(Debug, PartialEq, MidiDeserialize, MidiSerialize)]
+#[derive(Debug, PartialEq, Deserialize, Serialize)]
 struct WithSkipSer {
     a: String,
     #[mini(skip_serializing)]
@@ -35,7 +35,7 @@ fn skip_serializing_deserialize_both() {
 
 // ── skip_deserializing ──
 
-#[derive(Debug, PartialEq, MidiDeserialize, MidiSerialize)]
+#[derive(Debug, PartialEq, Deserialize, Serialize)]
 struct WithSkipDe {
     a: String,
     #[mini(skip_deserializing)]
@@ -64,7 +64,7 @@ fn skip_deserializing_serialize_both() {
 
 // ── skip (both) ──
 
-#[derive(Debug, PartialEq, MidiDeserialize, MidiSerialize)]
+#[derive(Debug, PartialEq, Deserialize, Serialize)]
 struct WithSkip {
     a: String,
     #[mini(skip)]
@@ -93,7 +93,7 @@ fn skip_always_default_on_deserialize() {
 
 // ── skip_deserializing + default ──
 
-#[derive(Debug, PartialEq, MidiDeserialize, MidiSerialize)]
+#[derive(Debug, PartialEq, Deserialize, Serialize)]
 struct WithSkipDeAndDefault {
     a: String,
     #[mini(skip_deserializing, default)]

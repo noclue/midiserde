@@ -4,10 +4,10 @@
 //!
 //! See https://serde.rs/attr-skip-serializing.html for the serde equivalent.
 
-use midiserde::{from_value, json, MidiDeserialize, MidiSerialize};
+use midiserde::{from_value, json, Deserialize, Serialize};
 
 // skip_serializing: omit from output when serializing; still deserialize from input
-#[derive(Debug, MidiDeserialize, MidiSerialize)]
+#[derive(Debug, Deserialize, Serialize)]
 struct Resource {
     name: String,
     #[mini(skip_serializing)]
@@ -15,7 +15,7 @@ struct Resource {
 }
 
 // skip_deserializing: never read from input; use Default when absent
-#[derive(Debug, MidiDeserialize, MidiSerialize)]
+#[derive(Debug, Deserialize, Serialize)]
 struct ApiResponse {
     status: String,
     #[mini(skip_deserializing)]
@@ -23,7 +23,7 @@ struct ApiResponse {
 }
 
 // skip: omit from both directions; always Default on deserialize
-#[derive(Debug, MidiDeserialize, MidiSerialize)]
+#[derive(Debug, Deserialize, Serialize)]
 struct User {
     username: String,
     #[mini(skip)]
