@@ -1,5 +1,0 @@
-error: #[mini(flatten)] on a struct followed by another flattened field requires field names; use #[mini(flatten = "a, b, c")]
-  --> tests/invalid/flatten_missing_field_list.rs:15:17
-   |
-15 |     pagination: Pagination,
-   |                 ^^^^^^^^^^

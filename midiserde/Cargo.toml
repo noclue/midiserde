@@ -1,6 +1,6 @@
 [package]
 name = "midiserde"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 authors = ["Kiril Karaatanasov <karaatanasov@gmail.com>"]
 license = "Apache-2.0"
@@ -33,4 +33,9 @@ full = ["macros", "base64", "chrono"]
 
 [dev-dependencies]
 chrono = "0.4"
+criterion = "0.5"
 trybuild = { version = "1.0", features = ["diff"] }
+
+[[bench]]
+name = "flatten_bench"
+harness = false

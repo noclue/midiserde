@@ -71,11 +71,12 @@ fn flatten_factor_out_struct() {
 }
 
 // --- Use case 3: Combination (pagination + extra fields) ---
+// No field list needed: accepts_key routes keys automatically
 
 #[derive(Debug, Deserialize, Serialize)]
 struct UsersWithExtra {
     users: Vec<String>,
-    #[mini(flatten = "limit, offset, total")]
+    #[mini(flatten)]
     pagination: Pagination,
     #[mini(flatten)]
     extra: HashMap<String, miniserde::json::Value>,
@@ -139,4 +140,107 @@ fn flatten_factor_out_roundtrip() {
     assert_eq!(original.pagination.limit, restored.pagination.limit);
     assert_eq!(original.pagination.offset, restored.pagination.offset);
     assert_eq!(original.pagination.total, restored.pagination.total);
+}
+
+// --- Use case 4: Multiple struct flattens (no field lists needed) ---
+
+#[derive(Debug, PartialEq, Deserialize, Serialize)]
+struct Metadata {
+    source: String,
+    version: u64,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+struct FullResponse {
+    id: String,
+    #[mini(flatten)]
+    pagination: Pagination,
+    #[mini(flatten)]
+    metadata: Metadata,
+}
+
+#[test]
+fn flatten_multi_struct() {
+    let json_str = r#"{"id":"resp-1","limit":50,"offset":10,"total":500,"source":"api","version":3}"#;
+    let value: miniserde::json::Value = json::from_str(json_str).unwrap();
+    let v: FullResponse = from_value(&value).unwrap();
+    assert_eq!(v.id, "resp-1");
+    assert_eq!(v.pagination.limit, 50);
+    assert_eq!(v.pagination.offset, 10);
+    assert_eq!(v.pagination.total, 500);
+    assert_eq!(v.metadata.source, "api");
+    assert_eq!(v.metadata.version, 3);
+}
+
+#[test]
+fn flatten_multi_struct_roundtrip() {
+    let original = FullResponse {
+        id: "resp-42".into(),
+        pagination: Pagination {
+            limit: 25,
+            offset: 0,
+            total: 100,
+        },
+        metadata: Metadata {
+            source: "internal".into(),
+            version: 7,
+        },
+    };
+    let value = to_value(&original);
+    let restored: FullResponse = from_value(&value).unwrap();
+    assert_eq!(original.id, restored.id);
+    assert_eq!(original.pagination, restored.pagination);
+    assert_eq!(original.metadata, restored.metadata);
+}
+
+// --- Use case 5: Multi struct + map flatten ---
+
+#[derive(Debug, Deserialize, Serialize)]
+struct FullResponseWithExtra {
+    id: String,
+    #[mini(flatten)]
+    pagination: Pagination,
+    #[mini(flatten)]
+    metadata: Metadata,
+    #[mini(flatten)]
+    extra: HashMap<String, miniserde::json::Value>,
+}
+
+#[test]
+fn flatten_multi_struct_plus_map() {
+    let json_str = r#"{"id":"r1","limit":10,"offset":0,"total":42,"source":"api","version":1,"debug":"true"}"#;
+    let value: miniserde::json::Value = json::from_str(json_str).unwrap();
+    let v: FullResponseWithExtra = from_value(&value).unwrap();
+    assert_eq!(v.id, "r1");
+    assert_eq!(v.pagination.limit, 10);
+    assert_eq!(v.metadata.source, "api");
+    assert_eq!(v.metadata.version, 1);
+    assert!(v.extra.contains_key("debug"));
+    assert_eq!(v.extra.len(), 1);
+}
+
+#[test]
+fn flatten_multi_struct_plus_map_roundtrip() {
+    let original = FullResponseWithExtra {
+        id: "r2".into(),
+        pagination: Pagination {
+            limit: 5,
+            offset: 10,
+            total: 50,
+        },
+        metadata: Metadata {
+            source: "webhook".into(),
+            version: 2,
+        },
+        extra: [("trace_id".into(), miniserde::json::Value::String("abc-123".into()))]
+            .into_iter()
+            .collect(),
+    };
+    let value = to_value(&original);
+    let restored: FullResponseWithExtra = from_value(&value).unwrap();
+    assert_eq!(original.id, restored.id);
+    assert_eq!(original.pagination, restored.pagination);
+    assert_eq!(original.metadata, restored.metadata);
+    assert_eq!(original.extra.len(), restored.extra.len());
+    assert!(restored.extra.contains_key("trace_id"));
 }

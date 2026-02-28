@@ -31,11 +31,12 @@ struct UserWithExtra {
     extra: HashMap<String, miniserde::json::Value>,
 }
 
-// Extended: factor out struct + capture unknown (field list required before map)
+// Extended: factor out struct + capture unknown fields
+// No field list needed — accepts_key routes keys automatically
 #[derive(Debug, Deserialize, Serialize)]
 struct UsersWithExtra {
     users: Vec<String>,
-    #[mini(flatten = "limit, offset, total")]
+    #[mini(flatten)]
     pagination: Pagination,
     #[mini(flatten)]
     extra: HashMap<String, miniserde::json::Value>,
@@ -57,7 +58,7 @@ fn main() -> miniserde::Result<()> {
     println!("  username: {}", u.username);
     println!("  extra keys: {:?}", u.extra.keys().collect::<Vec<_>>());
 
-    println!("\n=== Factor out + map (flatten = \"limit, offset, total\") ===\n");
+    println!("\n=== Factor out + map (auto key routing) ===\n");
     let json3 = r#"{"users": ["a", "b"], "limit": 10, "offset": 0, "total": 2, "mascot": "Ferris"}"#;
     let value3: miniserde::json::Value = json::from_str(json3)?;
     let w: UsersWithExtra = from_value(&value3)?;

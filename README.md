@@ -10,11 +10,11 @@ A set of utilities that enhance [miniserde](https://github.com/dtolnay/miniserde
 
 [serde](https://serde.rs/) gives you everything—but at a cost. Its trait-based design and extensive monomorphization can blow up binary size and compile times, especially when you have hundreds or thousands of serializable types.
 
-**midiserde** fills the gap: miniserde’s lean core, plus the ergonomics you expect.
+**midiserde** fills the gap: miniserde's lean core, plus the ergonomics you expect.
 
 ### Use cases
 
-- **Embedded and WebAssembly** — Strip serde monomorphization bloat, slash executable size, and cut compile times. Miniserde’s simpler trait design generates far less monomorphized code than serde’s.
+- **Embedded and WebAssembly** — Strip serde monomorphization bloat, slash executable size, and cut compile times. Miniserde's simpler trait design generates far less monomorphized code than serde's.
 - **Large API bindings** — SDKs and clients with thousands of data types can reduce bloat by many megabytes by switching to miniserde + midiserde instead of serde.
 - **Lightweight services** — Fast builds and smaller binaries without sacrificing attribute-based customization.
 
@@ -63,10 +63,10 @@ All attributes use the `#[mini(...)]` namespace. See `midiserde_examples` for fu
 
 **`#[mini(flatten)]`** — Two modes:
 
-1. **Struct flatten**: Inline a nested struct’s fields into the parent JSON object (e.g. pagination metadata at the top level).
-2. **Map flatten**: Use `HashMap<String, Value>` or `BTreeMap<String, Value>` to capture unknown JSON keys.
+1. **Struct flatten**: Inline a nested struct's fields into the parent JSON object (e.g. pagination metadata at the top level). Multiple struct flattens are supported with no ordering constraints.
+2. **Map flatten**: Use `HashMap<String, Value>` or `BTreeMap<String, Value>` to capture unknown JSON keys (at most one per struct).
 
-When both struct flatten and map flatten appear, the struct flatten must list its field names: `#[mini(flatten = "limit, offset, total")]` so the map can consume the remaining keys. See `midiserde_examples` → `flatten` for the full pattern.
+Key routing is automatic: each struct knows its own fields via `FlattenMap::accepts_key`, so no field lists are needed — even when mixing multiple struct flattens with a map flatten. Serialization of struct flattens is zero-copy streaming via `SerializeMapBuilder` (no intermediate `Value`); only map flattens use a `to_value` buffer. See `midiserde_examples` -> `flatten` for the full pattern.
 
 **`#[mini(skip)]`** — Skip both serialization and deserialization. The field always uses `Default::default()` on deserialize.
 
@@ -91,7 +91,7 @@ struct ApiResponse {
 
 ### `to_value` and `from_value`
 
-Miniserde doesn’t ship `from_value`/`to_value`. Midiserde does—the miniserde equivalent of `serde_json::from_value` and `serde_json::to_value`:
+Miniserde doesn't ship `from_value`/`to_value`. Midiserde does — the miniserde equivalent of `serde_json::from_value` and `serde_json::to_value`:
 
 ```rust
 use midiserde::{json, from_value, to_value, Deserialize, Serialize};
@@ -152,10 +152,10 @@ struct Config {
 
 | Feature | Default | Description |
 |---------|---------|-------------|
-| `macros` | ✓ | Enable `Deserialize` and `Serialize` derive macros |
-| `base64` | — | `midiserde::with::base64` for `Vec<u8>` |
-| `chrono` | — | `rfc3339`, `timestamp`, `time_delta` for chrono types |
-| `full` | — | All optional features (handy for tests) |
+| `macros` | yes | Enable `Deserialize` and `Serialize` derive macros |
+| `base64` | - | `midiserde::with::base64` for `Vec<u8>` |
+| `chrono` | - | `rfc3339`, `timestamp`, `time_delta` for chrono types |
+| `full` | - | All optional features (handy for tests) |
 
 ## License
 
