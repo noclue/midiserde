@@ -87,7 +87,6 @@ fn generate_keymap_code(
     direct_fields: &[&FieldInfo],
     struct_flatten_fields: &[&FieldInfo],
     map_flatten_field: Option<&FieldInfo>,
-    has_map_flatten: bool,
     impl_generics: &syn::ImplGenerics,
     ty_generics: &syn::TypeGenerics,
     where_clause: Option<&syn::WhereClause>,
@@ -103,7 +102,13 @@ fn generate_keymap_code(
         })
         .collect();
 
-    let keymap_flatten_fields: Vec<TokenStream> = struct_flatten_fields
+    let all_flatten_fields: Vec<&FieldInfo> = struct_flatten_fields
+        .iter()
+        .chain(map_flatten_field.iter())
+        .copied()
+        .collect();
+
+    let keymap_flatten_fields: Vec<TokenStream> = all_flatten_fields
         .iter()
         .map(|f| {
             let fname = format_ident!("__flatten_{}", f.ident);
@@ -111,16 +116,6 @@ fn generate_keymap_code(
             quote! { #fname: ::std::boxed::Box<dyn midiserde::FlattenMap<#ty>>, }
         })
         .collect();
-
-    let keymap_buffer_fields = if has_map_flatten {
-        quote! {
-            __flatten_buffer: ::std::vec::Vec<(::std::string::String, miniserde::json::Value)>,
-            __flatten_key: ::core::option::Option<::std::string::String>,
-            __flatten_value: ::core::option::Option<miniserde::json::Value>,
-        }
-    } else {
-        quote! {}
-    };
 
     // --- __new() ---
     let new_direct: Vec<TokenStream> = direct_fields
@@ -138,7 +133,7 @@ fn generate_keymap_code(
         })
         .collect();
 
-    let new_flatten: Vec<TokenStream> = struct_flatten_fields
+    let new_flatten: Vec<TokenStream> = all_flatten_fields
         .iter()
         .map(|f| {
             let fname = format_ident!("__flatten_{}", f.ident);
@@ -146,16 +141,6 @@ fn generate_keymap_code(
             quote! { #fname: <#ty as midiserde::FlattenDeserialize>::create_flatten_map(), }
         })
         .collect();
-
-    let new_buffer = if has_map_flatten {
-        quote! {
-            __flatten_buffer: ::std::vec::Vec::new(),
-            __flatten_key: ::core::option::Option::None,
-            __flatten_value: ::core::option::Option::None,
-        }
-    } else {
-        quote! {}
-    };
 
     // --- key() match arms ---
     let key_direct_arms: Vec<TokenStream> = direct_fields
@@ -172,7 +157,7 @@ fn generate_keymap_code(
         })
         .collect();
 
-    let key_flatten_checks: Vec<TokenStream> = struct_flatten_fields
+    let key_flatten_checks: Vec<TokenStream> = all_flatten_fields
         .iter()
         .map(|f| {
             let fname = format_ident!("__flatten_{}", f.ident);
@@ -184,21 +169,7 @@ fn generate_keymap_code(
         })
         .collect();
 
-    let key_fallback = if has_map_flatten {
-        quote! {
-            __k => {
-                #(#key_flatten_checks)*
-                if let (::core::option::Option::Some(__pk), ::core::option::Option::Some(__pv)) = (
-                    self.__flatten_key.take(),
-                    self.__flatten_value.take(),
-                ) {
-                    self.__flatten_buffer.push((__pk, __pv));
-                }
-                self.__flatten_key = ::core::option::Option::Some(__k.to_string());
-                ::core::result::Result::Ok(miniserde::Deserialize::begin(&mut self.__flatten_value))
-            }
-        }
-    } else if !key_flatten_checks.is_empty() {
+    let key_fallback = if !key_flatten_checks.is_empty() {
         quote! {
             __k => {
                 #(#key_flatten_checks)*
@@ -225,20 +196,7 @@ fn generate_keymap_code(
         })
         .collect();
 
-    let finish_flush = if has_map_flatten {
-        quote! {
-            if let (::core::option::Option::Some(__pk), ::core::option::Option::Some(__pv)) = (
-                self.__flatten_key.take(),
-                self.__flatten_value.take(),
-            ) {
-                self.__flatten_buffer.push((__pk, __pv));
-            }
-        }
-    } else {
-        quote! {}
-    };
-
-    let finish_flatten: Vec<TokenStream> = struct_flatten_fields
+    let finish_flatten: Vec<TokenStream> = all_flatten_fields
         .iter()
         .map(|f| {
             let fname = format_ident!("__flatten_{}", f.ident);
@@ -259,7 +217,7 @@ fn generate_keymap_code(
         })
         .collect();
 
-    let inst_flatten: Vec<TokenStream> = struct_flatten_fields
+    let inst_flatten: Vec<TokenStream> = all_flatten_fields
         .iter()
         .map(|f| {
             let name = f.ident;
@@ -267,21 +225,6 @@ fn generate_keymap_code(
             quote! { let #name = self.#fname.build()?; }
         })
         .collect();
-
-    let inst_map = if let Some(f) = map_flatten_field {
-        let name = f.ident;
-        let ty = f.ty;
-        quote! {
-            let #name: #ty = {
-                let __obj = miniserde::json::Object::from_iter(
-                    ::core::mem::take(&mut self.__flatten_buffer),
-                );
-                midiserde::from_value(&miniserde::json::Value::Object(__obj))?
-            };
-        }
-    } else {
-        quote! {}
-    };
 
     let all_fieldnames: Vec<_> = field_info.iter().map(|f| f.ident).collect();
 
@@ -295,7 +238,7 @@ fn generate_keymap_code(
         })
         .collect();
 
-    let accepts_flatten: Vec<TokenStream> = struct_flatten_fields
+    let accepts_flatten: Vec<TokenStream> = all_flatten_fields
         .iter()
         .map(|f| {
             let fname = format_ident!("__flatten_{}", f.ident);
@@ -307,8 +250,7 @@ fn generate_keymap_code(
         (true, true) => quote! { false },
         (false, true) => quote! { ::core::matches!(__k, #(#direct_key_lits)|*) },
         (true, false) => {
-            // strip leading || from first element
-            let first_fname = format_ident!("__flatten_{}", struct_flatten_fields[0].ident);
+            let first_fname = format_ident!("__flatten_{}", all_flatten_fields[0].ident);
             let rest = &accepts_flatten[1..];
             quote! { self.#first_fname.accepts_key(__k) #(#rest)* }
         }
@@ -322,7 +264,6 @@ fn generate_keymap_code(
         struct __KeyMap #impl_generics #where_clause {
             #(#keymap_direct_fields)*
             #(#keymap_flatten_fields)*
-            #keymap_buffer_fields
         }
 
         impl #impl_generics __KeyMap #ty_generics #bounded_where_clause {
@@ -330,14 +271,12 @@ fn generate_keymap_code(
                 Self {
                     #(#new_direct)*
                     #(#new_flatten)*
-                    #new_buffer
                 }
             }
 
             fn __create_instance(&mut self) -> miniserde::Result<#ident #ty_generics> {
                 #(#inst_direct)*
                 #(#inst_flatten)*
-                #inst_map
                 ::core::result::Result::Ok(#ident {
                     #(#all_fieldnames,)*
                 })
@@ -354,7 +293,6 @@ fn generate_keymap_code(
 
             fn finish(&mut self) -> miniserde::Result<()> {
                 #(#finish_validations)*
-                #finish_flush
                 #(#finish_flatten)*
                 ::core::result::Result::Ok(())
             }
@@ -443,7 +381,6 @@ pub fn derive_struct(input: &DeriveInput, fields: &FieldsNamed) -> Result<TokenS
         .collect();
     let map_flatten_field: Option<&FieldInfo> =
         field_info.iter().find(|f| f.flatten && f.is_map_type);
-    let has_map_flatten = map_flatten_field.is_some();
 
     let bound = parse_quote!(miniserde::Deserialize);
     let mut bounded_where_clause = bound::where_clause_with_bound(&input.generics, bound);
@@ -456,7 +393,7 @@ pub fn derive_struct(input: &DeriveInput, fields: &FieldsNamed) -> Result<TokenS
                 .push(parse_quote!(#ty: ::core::default::Default));
         }
     }
-    for f in &struct_flatten_fields {
+    for f in struct_flatten_fields.iter().chain(map_flatten_field.iter()) {
         let ty = f.ty;
         bounded_where_clause
             .predicates
@@ -472,7 +409,6 @@ pub fn derive_struct(input: &DeriveInput, fields: &FieldsNamed) -> Result<TokenS
         &direct_fields,
         &struct_flatten_fields,
         map_flatten_field,
-        has_map_flatten,
         &impl_generics,
         &ty_generics,
         where_clause,

@@ -82,30 +82,24 @@ fn generate_normal_next(field_info: &[FieldInfo]) -> TokenStream {
 
 /// Generate (struct_extra, init_extra, next_body) for structs with flatten.
 ///
-/// Struct flatten: streaming via SerializeMapBuilder — each struct flatten field
-/// gets its own `Option<Box<dyn ser::Map + '__a>>` storage. The next() body is a
-/// sequential if-chain (NOT a loop) so that borrows on different storage fields
-/// never overlap, leveraging Rust's partial borrow analysis.
-///
-/// Map flatten (HashMap/BTreeMap): to_value + buffer iteration.
+/// All flatten fields (struct and map): streaming via SerializeMapBuilder.
+/// Each flatten gets its own `Option<Box<dyn ser::Map + '__a>>` storage. The
+/// next() body is a sequential if-chain (NOT a loop) so that borrows on
+/// different storage fields never overlap.
 fn generate_flatten_next(field_info: &[FieldInfo]) -> (TokenStream, TokenStream, TokenStream) {
-    let has_map_flatten = field_info
-        .iter()
-        .any(|f| f.flatten && f.is_map_type && !f.skip_serializing);
-
     let visible: Vec<&FieldInfo> = field_info.iter().filter(|f| !f.skip_serializing).collect();
 
     let mut struct_extra_fields = vec![];
     let mut init_extra_fields = vec![];
     let mut state_blocks = vec![];
-    let mut struct_flatten_counter = 0usize;
+    let mut flatten_counter = 0usize;
 
     for (state_idx, f) in visible.iter().enumerate() {
         let next_state = state_idx + 1;
 
-        if f.flatten && !f.is_map_type {
-            let flat_name = format_ident!("__flatten_{}", struct_flatten_counter);
-            struct_flatten_counter += 1;
+        if f.flatten {
+            let flat_name = format_ident!("__flatten_{}", flatten_counter);
+            flatten_counter += 1;
             let ident = f.ident;
 
             struct_extra_fields.push(quote! {
@@ -143,60 +137,6 @@ fn generate_flatten_next(field_info: &[FieldInfo]) -> (TokenStream, TokenStream,
                             return ::core::option::Option::Some(__entry);
                         }
                     }
-                    self.state = #next_state;
-                }
-            });
-        } else if f.flatten && f.is_map_type {
-            let ident = f.ident;
-
-            let init_body = if let Some(ref path) = f.skip_serializing_if {
-                quote! {
-                    if !#path(&self.data.#ident) {
-                        let __val = midiserde::to_value(&self.data.#ident);
-                        if let miniserde::json::Value::Object(__obj) = __val {
-                            let __entries: ::std::vec::Vec<_> = __obj.into_iter().collect();
-                            if !__entries.is_empty() {
-                                self.__flatten_map_entries = ::core::option::Option::Some(__entries);
-                                self.__flatten_map_idx = 0;
-                            }
-                        }
-                    }
-                }
-            } else {
-                quote! {
-                    let __val = midiserde::to_value(&self.data.#ident);
-                    if let miniserde::json::Value::Object(__obj) = __val {
-                        let __entries: ::std::vec::Vec<_> = __obj.into_iter().collect();
-                        if !__entries.is_empty() {
-                            self.__flatten_map_entries = ::core::option::Option::Some(__entries);
-                            self.__flatten_map_idx = 0;
-                        }
-                    }
-                }
-            };
-
-            state_blocks.push(quote! {
-                if self.state == #state_idx {
-                    if self.__flatten_map_entries.is_none() {
-                        #init_body
-                    }
-                    if let ::core::option::Option::Some(ref __entries) = self.__flatten_map_entries {
-                        let __idx = self.__flatten_map_idx;
-                        if __idx < __entries.len() {
-                            let __k = ::core::clone::Clone::clone(&__entries[__idx].0);
-                            let __v = ::core::clone::Clone::clone(&__entries[__idx].1);
-                            self.__flatten_map_idx = __idx + 1;
-                            if self.__flatten_map_idx >= __entries.len() {
-                                // will be cleaned up next call
-                            }
-                            self.__flatten_map_last = ::core::option::Option::Some(__v);
-                            return ::core::option::Option::Some((
-                                ::std::borrow::Cow::Owned(__k),
-                                self.__flatten_map_last.as_ref().unwrap() as &dyn miniserde::Serialize,
-                            ));
-                        }
-                    }
-                    self.__flatten_map_entries = ::core::option::Option::None;
                     self.state = #next_state;
                 }
             });
@@ -243,34 +183,8 @@ fn generate_flatten_next(field_info: &[FieldInfo]) -> (TokenStream, TokenStream,
         }
     }
 
-    // Extra struct fields
-    let map_fields = if has_map_flatten {
-        quote! {
-            __flatten_map_entries: ::core::option::Option<::std::vec::Vec<(::std::string::String, miniserde::json::Value)>>,
-            __flatten_map_idx: ::core::primitive::usize,
-            __flatten_map_last: ::core::option::Option<miniserde::json::Value>,
-        }
-    } else {
-        quote! {}
-    };
-    let struct_extra = quote! {
-        #(#struct_extra_fields)*
-        #map_fields
-    };
-
-    let map_init = if has_map_flatten {
-        quote! {
-            __flatten_map_entries: ::core::option::Option::None,
-            __flatten_map_idx: 0,
-            __flatten_map_last: ::core::option::Option::None,
-        }
-    } else {
-        quote! {}
-    };
-    let init_extra = quote! {
-        #(#init_extra_fields)*
-        #map_init
-    };
+    let struct_extra = quote! { #(#struct_extra_fields)* };
+    let init_extra = quote! { #(#init_extra_fields)* };
 
     let next_body = quote! {
         #(#state_blocks)*
@@ -341,7 +255,7 @@ fn derive_struct(input: &DeriveInput, fields: &FieldsNamed) -> Result<TokenStrea
     let mut bounded_where_clause = bound::where_clause_with_bound(&input.generics, bound);
 
     for f in &field_info {
-        if f.flatten && !f.is_map_type {
+        if f.flatten {
             let ty = f.ty;
             bounded_where_clause
                 .predicates

@@ -66,7 +66,7 @@ All attributes use the `#[mini(...)]` namespace. See `midiserde_examples` for fu
 1. **Struct flatten**: Inline a nested struct's fields into the parent JSON object (e.g. pagination metadata at the top level). Multiple struct flattens are supported with no ordering constraints.
 2. **Map flatten**: Use `HashMap<String, Value>` or `BTreeMap<String, Value>` to capture unknown JSON keys (at most one per struct).
 
-Key routing is automatic: each struct knows its own fields via `FlattenMap::accepts_key`, so no field lists are needed — even when mixing multiple struct flattens with a map flatten. Serialization of struct flattens is zero-copy streaming via `SerializeMapBuilder` (no intermediate `Value`); only map flattens use a `to_value` buffer. See `midiserde_examples` -> `flatten` for the full pattern.
+Key routing is automatic: each struct knows its own fields via `FlattenMap::accepts_key`, so no field lists are needed — even when mixing multiple struct flattens with a map flatten. All flatten serialization is zero-copy streaming via `SerializeMapBuilder` (no intermediate `Value`): struct flattens use the derived impl, and HashMap/BTreeMap flattens use midiserde's built-in impls. See `midiserde_examples` -> `flatten` for the full pattern.
 
 **`#[mini(skip)]`** — Skip both serialization and deserialization. The field always uses `Default::default()` on deserialize.
 
