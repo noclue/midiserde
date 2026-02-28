@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.1
 
 ### Breaking changes
 
@@ -13,3 +13,5 @@
 - **Multiple struct flattens**: Any number of `#[mini(flatten)]` struct fields are supported in a single parent, with no ordering constraints and no field-list annotations.
 - **New public traits**: `FlattenMap<T>`, `FlattenDeserialize`, and `SerializeMapBuilder` are generated for every derived struct, enabling efficient programmatic flatten composition.
 - **Compile-time validation**: At most one map (HashMap/BTreeMap) flatten field is allowed per struct; a clear error is emitted otherwise.
+
+## Unreleased
