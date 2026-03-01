@@ -1,0 +1,7 @@
+[book]
+title = "Midiserde: When mini isn't enough and serde is too much"
+authors = ["Kiril Karaatanasov, Opus 4.6, Gemini 3"]
+language = "en"
+
+[output.html]
+git-repository-url = "https://codeberg.org/noclue/midiserde"
