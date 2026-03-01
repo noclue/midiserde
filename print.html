@@ -1,0 +1,920 @@
+<!DOCTYPE HTML>
+<html lang="en" class="light sidebar-visible" dir="ltr">
+    <head>
+        <!-- Book generated using mdBook -->
+        <meta charset="UTF-8">
+        <title>Midiserde: When mini isn&#x27;t enough and serde is too much</title>
+        <meta name="robots" content="noindex">
+
+
+        <!-- Custom HTML head -->
+
+        <meta name="description" content="">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta name="theme-color" content="#ffffff">
+
+        <link rel="icon" href="favicon-de23e50b.svg">
+        <link rel="shortcut icon" href="favicon-8114d1fc.png">
+        <link rel="stylesheet" href="css/variables-8adf115d.css">
+        <link rel="stylesheet" href="css/general-2459343d.css">
+        <link rel="stylesheet" href="css/chrome-ae938929.css">
+        <link rel="stylesheet" href="css/print-9e4910d8.css" media="print">
+
+        <!-- Fonts -->
+        <link rel="stylesheet" href="fonts/fonts-9644e21d.css">
+
+        <!-- Highlight.js Stylesheets -->
+        <link rel="stylesheet" id="mdbook-highlight-css" href="highlight-493f70e1.css">
+        <link rel="stylesheet" id="mdbook-tomorrow-night-css" href="tomorrow-night-4c0ae647.css">
+        <link rel="stylesheet" id="mdbook-ayu-highlight-css" href="ayu-highlight-3fdfc3ac.css">
+
+        <!-- Custom theme stylesheets -->
+
+
+        <!-- Provide site root and default themes to javascript -->
+        <script>
+            const path_to_root = "";
+            const default_light_theme = "light";
+            const default_dark_theme = "navy";
+            window.path_to_searchindex_js = "searchindex-5757f363.js";
+        </script>
+        <!-- Start loading toc.js asap -->
+        <script src="toc-7694d502.js"></script>
+    </head>
+    <body>
+    <div id="mdbook-help-container">
+        <div id="mdbook-help-popup">
+            <h2 class="mdbook-help-title">Keyboard shortcuts</h2>
+            <div>
+                <p>Press <kbd>←</kbd> or <kbd>→</kbd> to navigate between chapters</p>
+                <p>Press <kbd>S</kbd> or <kbd>/</kbd> to search in the book</p>
+                <p>Press <kbd>?</kbd> to show this help</p>
+                <p>Press <kbd>Esc</kbd> to hide this help</p>
+            </div>
+        </div>
+    </div>
+    <div id="mdbook-body-container">
+        <!-- Work around some values being stored in localStorage wrapped in quotes -->
+        <script>
+            try {
+                let theme = localStorage.getItem('mdbook-theme');
+                let sidebar = localStorage.getItem('mdbook-sidebar');
+
+                if (theme.startsWith('"') && theme.endsWith('"')) {
+                    localStorage.setItem('mdbook-theme', theme.slice(1, theme.length - 1));
+                }
+
+                if (sidebar.startsWith('"') && sidebar.endsWith('"')) {
+                    localStorage.setItem('mdbook-sidebar', sidebar.slice(1, sidebar.length - 1));
+                }
+            } catch (e) { }
+        </script>
+
+        <!-- Set the theme before any content is loaded, prevents flash -->
+        <script>
+            const default_theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? default_dark_theme : default_light_theme;
+            let theme;
+            try { theme = localStorage.getItem('mdbook-theme'); } catch(e) { }
+            if (theme === null || theme === undefined) { theme = default_theme; }
+            const html = document.documentElement;
+            html.classList.remove('light')
+            html.classList.add(theme);
+            html.classList.add("js");
+        </script>
+
+        <input type="checkbox" id="mdbook-sidebar-toggle-anchor" class="hidden">
+
+        <!-- Hide / unhide sidebar before it is displayed -->
+        <script>
+            let sidebar = null;
+            const sidebar_toggle = document.getElementById("mdbook-sidebar-toggle-anchor");
+            if (document.body.clientWidth >= 1080) {
+                try { sidebar = localStorage.getItem('mdbook-sidebar'); } catch(e) { }
+                sidebar = sidebar || 'visible';
+            } else {
+                sidebar = 'hidden';
+                sidebar_toggle.checked = false;
+            }
+            if (sidebar === 'visible') {
+                sidebar_toggle.checked = true;
+            } else {
+                html.classList.remove('sidebar-visible');
+            }
+        </script>
+
+        <nav id="mdbook-sidebar" class="sidebar" aria-label="Table of contents">
+            <!-- populated by js -->
+            <mdbook-sidebar-scrollbox class="sidebar-scrollbox"></mdbook-sidebar-scrollbox>
+            <noscript>
+                <iframe class="sidebar-iframe-outer" src="toc.html"></iframe>
+            </noscript>
+            <div id="mdbook-sidebar-resize-handle" class="sidebar-resize-handle">
+                <div class="sidebar-resize-indicator"></div>
+            </div>
+        </nav>
+
+        <div id="mdbook-page-wrapper" class="page-wrapper">
+
+            <div class="page">
+                <div id="mdbook-menu-bar-hover-placeholder"></div>
+                <div id="mdbook-menu-bar" class="menu-bar sticky">
+                    <div class="left-buttons">
+                        <label id="mdbook-sidebar-toggle" class="icon-button" for="mdbook-sidebar-toggle-anchor" title="Toggle Table of Contents" aria-label="Toggle Table of Contents" aria-controls="mdbook-sidebar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M0 96C0 78.3 14.3 64 32 64H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32C14.3 128 0 113.7 0 96zM0 256c0-17.7 14.3-32 32-32H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32c-17.7 0-32-14.3-32-32zM448 416c0 17.7-14.3 32-32 32H32c-17.7 0-32-14.3-32-32s14.3-32 32-32H416c17.7 0 32 14.3 32 32z"/></svg></span>
+                        </label>
+                        <button id="mdbook-theme-toggle" class="icon-button" type="button" title="Change theme" aria-label="Change theme" aria-haspopup="true" aria-expanded="false" aria-controls="mdbook-theme-list">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M371.3 367.1c27.3-3.9 51.9-19.4 67.2-42.9L600.2 74.1c12.6-19.5 9.4-45.3-7.6-61.2S549.7-4.4 531.1 9.6L294.4 187.2c-24 18-38.2 46.1-38.4 76.1L371.3 367.1zm-19.6 25.4l-116-104.4C175.9 290.3 128 339.6 128 400c0 3.9 .2 7.8 .6 11.6c1.8 17.5-10.2 36.4-27.8 36.4H96c-17.7 0-32 14.3-32 32s14.3 32 32 32H240c61.9 0 112-50.1 112-112c0-2.5-.1-5-.2-7.5z"/></svg></span>
+                        </button>
+                        <ul id="mdbook-theme-list" class="theme-popup" aria-label="Themes" role="menu">
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-default_theme">Auto</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-light">Light</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-rust">Rust</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-coal">Coal</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-navy">Navy</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-ayu">Ayu</button></li>
+                        </ul>
+                        <button id="mdbook-search-toggle" class="icon-button" type="button" title="Search (`/`)" aria-label="Toggle Searchbar" aria-expanded="false" aria-keyshortcuts="/ s" aria-controls="mdbook-searchbar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M416 208c0 45.9-14.9 88.3-40 122.7L502.6 457.4c12.5 12.5 12.5 32.8 0 45.3s-32.8 12.5-45.3 0L330.7 376c-34.4 25.2-76.8 40-122.7 40C93.1 416 0 322.9 0 208S93.1 0 208 0S416 93.1 416 208zM208 352c79.5 0 144-64.5 144-144s-64.5-144-144-144S64 128.5 64 208s64.5 144 144 144z"/></svg></span>
+                        </button>
+                    </div>
+
+                    <h1 class="menu-title">Midiserde: When mini isn&#x27;t enough and serde is too much</h1>
+
+                    <div class="right-buttons">
+                        <a href="print.html" title="Print this book" aria-label="Print this book">
+                            <span class=fa-svg id="print-button"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M128 0C92.7 0 64 28.7 64 64v96h64V64H354.7L384 93.3V160h64V93.3c0-17-6.7-33.3-18.7-45.3L400 18.7C388 6.7 371.7 0 354.7 0H128zM384 352v32 64H128V384 368 352H384zm64 32h32c17.7 0 32-14.3 32-32V256c0-35.3-28.7-64-64-64H64c-35.3 0-64 28.7-64 64v96c0 17.7 14.3 32 32 32H64v64c0 35.3 28.7 64 64 64H384c35.3 0 64-28.7 64-64V384zm-16-88c-13.3 0-24-10.7-24-24s10.7-24 24-24s24 10.7 24 24s-10.7 24-24 24z"/></svg></span>
+                        </a>
+                        <a href="https://codeberg.org/noclue/midiserde" title="Git repository" aria-label="Git repository">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 496 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M165.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6zm-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3zm44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9zM244.8 8C106.1 8 0 113.3 0 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C428.2 457.8 496 362.9 496 252 496 113.3 383.5 8 244.8 8zM97.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1zm-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7zm32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1zm-11.4-14.7c-1.6 1-1.6 3.6 0 5.9 1.6 2.3 4.3 3.3 5.6 2.3 1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2z"/></svg></span>
+                        </a>
+
+                    </div>
+                </div>
+
+                <div id="mdbook-search-wrapper" class="hidden">
+                    <form id="mdbook-searchbar-outer" class="searchbar-outer">
+                        <div class="search-wrapper">
+                            <input type="search" id="mdbook-searchbar" name="searchbar" placeholder="Search this book ..." aria-controls="mdbook-searchresults-outer" aria-describedby="searchresults-header">
+                            <div class="spinner-wrapper">
+                                <span class=fa-svg id="fa-spin"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M304 48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zm0 416c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM48 304c26.5 0 48-21.5 48-48s-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48zm464-48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM142.9 437c18.7-18.7 18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zm0-294.2c18.7-18.7 18.7-49.1 0-67.9S93.7 56.2 75 75s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zM369.1 437c18.7 18.7 49.1 18.7 67.9 0s18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9z"/></svg></span>
+                            </div>
+                        </div>
+                    </form>
+                    <div id="mdbook-searchresults-outer" class="searchresults-outer hidden">
+                        <div id="mdbook-searchresults-header" class="searchresults-header"></div>
+                        <ul id="mdbook-searchresults">
+                        </ul>
+                    </div>
+                </div>
+
+                <!-- Apply ARIA attributes after the sidebar and the sidebar toggle button are added to the DOM -->
+                <script>
+                    document.getElementById('mdbook-sidebar-toggle').setAttribute('aria-expanded', sidebar === 'visible');
+                    document.getElementById('mdbook-sidebar').setAttribute('aria-hidden', sidebar !== 'visible');
+                    Array.from(document.querySelectorAll('#mdbook-sidebar a')).forEach(function(link) {
+                        link.setAttribute('tabIndex', sidebar === 'visible' ? 0 : -1);
+                    });
+                </script>
+
+                <div id="mdbook-content" class="content">
+                    <main>
+                        <h1 id="midiserde"><a class="header" href="#midiserde">midiserde</a></h1>
+<p><strong>When serde is too much and miniserde is not enough.</strong></p>
+<p>midiserde is a companion crate for <a href="https://github.com/dtolnay/miniserde">miniserde</a> that brings serde-like ergonomics — derive macros, field attributes, flatten, value conversion — without serde’s monomorphization cost.</p>
+<p>We built it while porting <a href="https://github.com/noclue/vim_rs">vim_rs</a>, a VMware vSphere SDK with roughly 7,000 serializable types, from serde to miniserde. The results: release build time dropped from 19 minutes to 6, and the binary shrank from 40 MB to 12 MB. midiserde exists so you can make the same move without giving up the attributes you rely on.</p>
+<h2 id="whats-here"><a class="header" href="#whats-here">What’s here</a></h2>
+<ul>
+<li><strong><a href="#usage-guide">Usage Guide</a></strong> — Installation, derive macros, all <code>#[mini(...)]</code> attributes, built-in adapters, and feature flags.</li>
+<li><strong><a href="#building-flatten-for-a-trait-object-serialization-framework-a-rust-ownership-puzzle">Building #[flatten]: a Rust ownership puzzle</a></strong> — A deep-dive into the technical challenges of implementing <code>#[mini(flatten)]</code> for a trait-object serialization framework, including borrow checker battles, benchmark comparisons with serde_json, and the design of the <code>FlattenMap</code> / <code>SerializeMapBuilder</code> traits.</li>
+<li><strong><a href="#changelog">Changelog</a></strong> — Release history.</li>
+</ul>
+<h2 id="links"><a class="header" href="#links">Links</a></h2>
+<ul>
+<li><a href="https://crates.io/crates/midiserde">crates.io</a></li>
+<li><a href="https://codeberg.org/noclue/midiserde">Source (Codeberg)</a></li>
+<li><a href="https://docs.rs/midiserde">API docs (docs.rs)</a></li>
+</ul>
+<div style="break-before: page; page-break-before: always;"></div>
+<h1 id="usage-guide"><a class="header" href="#usage-guide">Usage Guide</a></h1>
+<p>A set of utilities that enhance <a href="https://github.com/dtolnay/miniserde">miniserde</a> to provide more of the serde functionality — without the bloat.</p>
+<h2 id="why-midiserde"><a class="header" href="#why-midiserde">Why midiserde?</a></h2>
+<p><a href="https://github.com/dtolnay/miniserde">miniserde</a> gives you JSON serialization with a tiny dependency footprint and no proc-macro-heavy codegen. But it stops short of the convenience many projects need: derive macros, field attributes, value conversion, and common type adapters.</p>
+<p><a href="https://serde.rs/">serde</a> gives you everything — but at a cost. Its trait-based design and extensive monomorphization can blow up binary size and compile times, especially when you have hundreds or thousands of serializable types.</p>
+<p><strong>midiserde</strong> fills the gap: miniserde’s lean core, plus the ergonomics you expect.</p>
+<h3 id="use-cases"><a class="header" href="#use-cases">Use cases</a></h3>
+<ul>
+<li><strong>Embedded and WebAssembly</strong> — Strip serde monomorphization bloat, slash executable size, and cut compile times. Miniserde’s simpler trait design generates far less monomorphized code than serde’s.</li>
+<li><strong>Large API bindings</strong> — SDKs and clients with thousands of data types can reduce bloat by many megabytes by switching to miniserde + midiserde instead of serde.</li>
+<li><strong>Lightweight services</strong> — Fast builds and smaller binaries without sacrificing attribute-based customization.</li>
+</ul>
+<h2 id="installation"><a class="header" href="#installation">Installation</a></h2>
+<pre><code class="language-toml">[dependencies]
+midiserde = "0.1"
+</code></pre>
+<p>The <code>macros</code> feature is enabled by default, providing <code>Deserialize</code> and <code>Serialize</code> derive macros.</p>
+<p>For runnable examples, run <code>cargo run -p midiserde_examples --example &lt;name&gt;</code> with: <code>rename</code>, <code>defaults</code>, <code>flatten</code>, <code>skip</code>, <code>skip_serializing_if</code>, <code>custom_with</code>, <code>base64</code>, <code>chrono</code>, <code>two_stage</code>.</p>
+<h2 id="derive-macros"><a class="header" href="#derive-macros">Derive macros</a></h2>
+<p>Use <code>#[derive(Deserialize)]</code> and <code>#[derive(Serialize)]</code> with the <code>#[mini(...)]</code> attribute namespace:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>use midiserde::{json, Deserialize, Serialize};
+
+#[derive(Deserialize, Serialize)]
+struct Config {
+    name: String,
+    port: u16,
+}
+
+let config = Config { name: "api".into(), port: 8080 };
+let j = json::to_string(&amp;config);
+let parsed: Config = json::from_str(&amp;j)?;
+<span class="boring">}</span></code></pre>
+<h2 id="customization-options"><a class="header" href="#customization-options">Customization options</a></h2>
+<p>All attributes use the <code>#[mini(...)]</code> namespace. See <code>midiserde_examples</code> for full examples of each.</p>
+<p><strong><code>#[mini(rename = "json_key")]</code></strong> — Map a different JSON key to this field (or enum variant). Useful for camelCase APIs (<code>displayName</code>) or API naming conventions.</p>
+<p><strong><code>#[mini(default)]</code></strong> — When the field is missing during deserialization, use <code>Default::default()</code>. Requires <code>T: Default</code>.</p>
+<p><strong><code>#[mini(default = "path::to::func")]</code></strong> — When the field is missing, call a custom function <code>fn() -&gt; T</code> instead of <code>Default::default()</code>. The function path must be a valid Rust path (e.g. <code>default_timeout_ms</code> or <code>my_module::defaults::retries</code>). No <code>T: Default</code> bound is required.</p>
+<p><strong><code>#[mini(with = "module::path")]</code></strong> — Custom serialization/deserialization. The module must provide <code>begin(out: &amp;mut Option&lt;T&gt;) -&gt; &amp;mut dyn Visitor</code> and <code>serialize(value: &amp;T) -&gt; Fragment</code>. See the built-in <code>with</code> modules or <code>custom_with</code> example.</p>
+<p><strong><code>#[mini(flatten)]</code></strong> — Two modes:</p>
+<ol>
+<li><strong>Struct flatten</strong>: Inline a nested struct’s fields into the parent JSON object (e.g. pagination metadata at the top level). Multiple struct flattens are supported with no ordering constraints.</li>
+<li><strong>Map flatten</strong>: Use <code>HashMap&lt;String, Value&gt;</code> or <code>BTreeMap&lt;String, Value&gt;</code> to capture unknown JSON keys (at most one per struct).</li>
+</ol>
+<p>Key routing is automatic: each struct knows its own fields via <code>FlattenMap::accepts_key</code>, so no field lists are needed — even when mixing multiple struct flattens with a map flatten. All flatten serialization is zero-copy streaming via <code>SerializeMapBuilder</code> (no intermediate <code>Value</code>): struct flattens use the derived impl, and HashMap/BTreeMap flattens use midiserde’s built-in impls. See <code>midiserde_examples</code> -&gt; <code>flatten</code> for the full pattern.</p>
+<p><strong><code>#[mini(skip)]</code></strong> — Skip both serialization and deserialization. The field always uses <code>Default::default()</code> on deserialize.</p>
+<p><strong><code>#[mini(skip_serializing)]</code></strong> — Omit the field when serializing; still deserialize it if present in JSON.</p>
+<p><strong><code>#[mini(skip_deserializing)]</code></strong> — Never read from JSON; always <code>Default::default()</code>. The field is still serialized.</p>
+<p><strong><code>#[mini(skip_serializing_if = "path")]</code></strong> — Call a <code>fn(&amp;T) -&gt; bool</code>; omit the field when serializing if it returns <code>true</code>. Common: <code>Option::is_none</code>, <code>Vec::is_empty</code>, or a custom predicate.</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>// Quick reference
+#[derive(Deserialize, Serialize)]
+struct ApiResponse {
+    #[mini(rename = "displayName")]
+    display_name: String,
+    #[mini(default)]
+    count: u32,
+    #[mini(skip_serializing_if = "Option::is_none")]
+    friend: Option&lt;String&gt;,
+}
+<span class="boring">}</span></code></pre>
+<h2 id="to_value-and-from_value"><a class="header" href="#to_value-and-from_value"><code>to_value</code> and <code>from_value</code></a></h2>
+<p>Miniserde doesn’t ship <code>from_value</code>/<code>to_value</code>. Midiserde does — the miniserde equivalent of <code>serde_json::from_value</code> and <code>serde_json::to_value</code>:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>use midiserde::{json, from_value, to_value, Deserialize, Serialize};
+
+#[derive(Deserialize, Serialize)]
+struct Dog {
+    name: String,
+    breed: String,
+}
+
+// Two-stage: parse to Value, then deserialize to concrete type
+let value: miniserde::json::Value =
+    json::from_str(r#"{"name": "Rex", "breed": "Golden Retriever"}"#)?;
+let dog: Dog = from_value(&amp;value)?;
+
+// Serialize to Value for inspection or further processing
+let value = to_value(&amp;dog);
+<span class="boring">}</span></code></pre>
+<p>Useful for extra-field capture, polymorphic buffers, and conditional deserialization.</p>
+<h2 id="built-in-with-modules"><a class="header" href="#built-in-with-modules">Built-in <code>with</code> modules</a></h2>
+<p>Ready-made adapters for common types. Enable via features:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Module</th><th>Feature</th><th>Type</th><th>JSON representation</th></tr>
+</thead>
+<tbody>
+<tr><td><code>midiserde::with::base64</code></td><td><code>base64</code></td><td><code>Vec&lt;u8&gt;</code></td><td>Base64 string</td></tr>
+<tr><td><code>midiserde::with::rfc3339</code></td><td><code>chrono</code></td><td><code>chrono::DateTime&lt;Utc&gt;</code></td><td>RFC 3339 string, e.g. <code>"2024-02-21T14:30:00Z"</code></td></tr>
+<tr><td><code>midiserde::with::timestamp</code></td><td><code>chrono</code></td><td><code>chrono::DateTime&lt;Utc&gt;</code></td><td>Unix timestamp (seconds)</td></tr>
+<tr><td><code>midiserde::with::time_delta</code></td><td><code>chrono</code></td><td><code>chrono::TimeDelta</code></td><td><code>[seconds, nanoseconds]</code> array (chrono-compatible)</td></tr>
+</tbody>
+</table>
+</div>
+<pre><code class="language-toml">[dependencies]
+midiserde = { version = "0.1", features = ["base64", "chrono"] }
+</code></pre>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>#[derive(Deserialize, Serialize)]
+struct Event {
+    #[mini(with = "midiserde::with::rfc3339")]
+    created_at: chrono::DateTime&lt;chrono::Utc&gt;,
+}
+
+#[derive(Deserialize, Serialize)]
+struct Payload {
+    #[mini(with = "midiserde::with::base64")]
+    data: Vec&lt;u8&gt;,
+}
+
+#[derive(Deserialize, Serialize)]
+struct Config {
+    #[mini(with = "midiserde::with::time_delta")]
+    timeout: chrono::TimeDelta,  // JSON: [30, 0] for 30 seconds
+}
+<span class="boring">}</span></code></pre>
+<h2 id="features"><a class="header" href="#features">Features</a></h2>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Feature</th><th>Default</th><th>Description</th></tr>
+</thead>
+<tbody>
+<tr><td><code>macros</code></td><td>yes</td><td>Enable <code>Deserialize</code> and <code>Serialize</code> derive macros</td></tr>
+<tr><td><code>base64</code></td><td>-</td><td><code>midiserde::with::base64</code> for <code>Vec&lt;u8&gt;</code></td></tr>
+<tr><td><code>chrono</code></td><td>-</td><td><code>rfc3339</code>, <code>timestamp</code>, <code>time_delta</code> for chrono types</td></tr>
+<tr><td><code>full</code></td><td>-</td><td>All optional features (handy for tests)</td></tr>
+</tbody>
+</table>
+</div>
+<h2 id="license"><a class="header" href="#license">License</a></h2>
+<p>Apache-2.0</p>
+<div style="break-before: page; page-break-before: always;"></div>
+<h1 id="building-flatten-for-a-trait-object-serialization-framework-a-rust-ownership-puzzle"><a class="header" href="#building-flatten-for-a-trait-object-serialization-framework-a-rust-ownership-puzzle">Building <code>#[flatten]</code> for a trait-object serialization framework: a Rust ownership puzzle</a></h1>
+<p>Last year we ported <a href="https://github.com/noclue/vim_rs">vim_rs</a> — a VMware vSphere SDK with roughly 7,000 serializable types — from serde to miniserde. The results were hard to ignore: release build time on Windows AMD64 dropped from 19 minutes to 6, and the release binary shrank from 40 MB to 12 MB.</p>
+<p>The savings came from several directions. The biggest was eliminating serde’s monomorphization — every <code>Serialize</code> and <code>Deserialize</code> impl stamps out generic code for every combination of serializer and data type, and at 7,000 types the cost compounds fast. But the migration also overhauled how vim_rs models the vSphere type hierarchy. The WSDL schema uses inheritance: <code>VirtualE1000</code> extends <code>VirtualEthernetCard</code>, which extends <code>VirtualDevice</code> — sometimes four or five levels deep. Under the old serde-based architecture, vim_rs handled this by brute-force flattening at the struct level: a child struct explicitly duplicated every field from all of its ancestors alongside its own. To maintain polymorphism, the code generator created a trait for every parent type with accessor methods for each inherited field, and wired up impl blocks for every child. Since the child struct physically contained all the fields, the generated serde code just serialized them directly. But the cost was staggering: thousands of duplicated fields, thousands of boilerplate trait implementations, and a massive monomorphized serde footprint for every distinct type.</p>
+<p>The miniserde migration replaced this with a composition-based design: each child struct holds its parent as a field (<code>virtual_device_: VirtualDevice</code>) and exposes it through <code>Deref</code>/<code>DerefMut</code> for ergonomic access. The code generator, <a href="https://github.com/noclue/vim_rs">vim_build</a>, still inlines all ancestor fields into each child’s serializer and deserializer — <code>VirtualEthernetCardSerializer</code> emits <code>"key"</code> by reaching through <code>self.data.virtual_device_.key</code>; <code>VirtualEthernetCardFields</code> has a flat <code>f0..f16</code> covering parent and child fields alike — but the accessor-trait scaffolding is gone. Combined with replacing derive macros on enums with direct generated code, these changes added up to the dramatic build-time and binary-size improvements.</p>
+<p>The serialization side of the inline-flatten pattern works well — it is fast, zero-allocation, and zero-overhead — but it is a closed solution. It requires a code generator with full prior knowledge of every type it will ever encounter. You cannot use it for hand-written structs, for types from external crates, or for any scenario where the child does not know the parent’s fields at code-generation time.</p>
+<p>We wanted a general-purpose <code>#[mini(flatten)]</code> for <a href="https://codeberg.org/noclue/midiserde">midiserde</a>, our companion crate that brings serde-like ergonomics to miniserde. One that works the way serde’s <code>#[serde(flatten)]</code> does — you annotate a field, and the macro figures out the rest — but without serde’s deserialization buffering. Serde’s flatten carries a hidden cost: on deserialization, it buffers every key-value pair into a <code>Vec&lt;Option&lt;(Content, Content)&gt;&gt;</code> (serde’s internal <code>Content</code> enum, essentially a <code>Value</code>), then replays them to each flattened field via <code>FlatMapDeserializer</code>. Serialization is better designed — <code>FlatMapSerializer</code> writes directly into the parent <code>SerializeMap</code> without buffering — but the deserialization tax is real and grows with payload size.</p>
+<p>It took three iterations to get there, and the obstacles were not algorithmic. They were ownership problems baked into the trait signatures themselves — the kind where the borrow checker is not wrong, it is protecting you from a real aliasing hazard, and you have to redesign your way out.</p>
+<p>This article walks through those iterations. If you have ever fought <code>E0506: cannot assign to value because it is borrowed</code> in a loop, or wondered why <code>Box&lt;dyn Any&gt;</code> sometimes feels like the only escape hatch from Rust’s type system, the patterns here might save you a few hours.</p>
+<h2 id="background-how-miniserde-works"><a class="header" href="#background-how-miniserde-works">Background: how miniserde works</a></h2>
+<p>Miniserde is dtolnay’s proof of concept for a serialization framework that avoids monomorphization. Where serde’s <code>Serializer</code> and <code>Deserializer</code> traits are generic over data types (producing a monomorphized code path for every struct you serialize), miniserde works entirely through dynamic dispatch.</p>
+<h3 id="deserialization-the-place-pattern"><a class="header" href="#deserialization-the-place-pattern">Deserialization: the “place” pattern</a></h3>
+<p>Miniserde’s deserialization is built around three traits:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>trait Deserialize: Sized {
+    fn begin(out: &amp;mut Option&lt;Self&gt;) -&gt; &amp;mut dyn Visitor;
+}
+
+trait Visitor {
+    fn map(&amp;mut self) -&gt; Result&lt;Box&lt;dyn Map + '_&gt;&gt;;
+    // ... null, boolean, string, seq, etc.
+}
+
+trait Map {
+    fn key(&amp;mut self, k: &amp;str) -&gt; Result&lt;&amp;mut dyn Visitor&gt;;
+    fn finish(&amp;mut self) -&gt; Result&lt;()&gt;;
+}
+<span class="boring">}</span></code></pre>
+<p>The key insight: <code>begin</code> takes <code>&amp;mut Option&lt;Self&gt;</code> — a pre-allocated “place” where the result will be written. The derived <code>Visitor</code> holds a reference to that place. The <code>Map</code> returned by <code>visitor.map()</code> holds <code>Option&lt;FieldType&gt;</code> slots for each field, routes <code>key()</code> calls to the right slot’s <code>Visitor</code>, and in <code>finish()</code> assembles the struct and writes it into the place.</p>
+<p>For a simple struct like <code>Pagination { limit: u32, offset: u32, total: u32 }</code>, the generated code looks like:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>struct __State&lt;'a&gt; {
+    __limit: Option&lt;u32&gt;,
+    __offset: Option&lt;u32&gt;,
+    __total: Option&lt;u32&gt;,
+    __out: &amp;'a mut Option&lt;Pagination&gt;,
+}
+
+impl Map for __State&lt;'_&gt; {
+    fn key(&amp;mut self, k: &amp;str) -&gt; Result&lt;&amp;mut dyn Visitor&gt; {
+        match k {
+            "limit"  =&gt; Ok(Deserialize::begin(&amp;mut self.__limit)),
+            "offset" =&gt; Ok(Deserialize::begin(&amp;mut self.__offset)),
+            "total"  =&gt; Ok(Deserialize::begin(&amp;mut self.__total)),
+            _        =&gt; Ok(&lt;dyn Visitor&gt;::ignore()),
+        }
+    }
+
+    fn finish(&amp;mut self) -&gt; Result&lt;()&gt; {
+        let limit = self.__limit.take().ok_or(Error)?;
+        let offset = self.__offset.take().ok_or(Error)?;
+        let total = self.__total.take().ok_or(Error)?;
+        *self.__out = Some(Pagination { limit, offset, total });
+        Ok(())
+    }
+}
+<span class="boring">}</span></code></pre>
+<p>This is elegant and zero-allocation (beyond the <code>Box&lt;dyn Map&gt;</code> returned by <code>map()</code>). Each field gets its own <code>Option</code> slot, <code>key()</code> routes by string match, and <code>finish()</code> moves everything into the output place.</p>
+<h3 id="serialization-the-streaming-map-trait"><a class="header" href="#serialization-the-streaming-map-trait">Serialization: the streaming Map trait</a></h3>
+<p>Serialization mirrors this with a different set of traits:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>trait Serialize {
+    fn begin(&amp;self) -&gt; Fragment;
+}
+
+enum Fragment&lt;'a&gt; {
+    Null, Bool(bool), Str(Cow&lt;'a, str&gt;), U64(u64), I64(i64), F64(f64),
+    Seq(Box&lt;dyn Seq + 'a&gt;),
+    Map(Box&lt;dyn Map + 'a&gt;),
+}
+
+trait Map {
+    fn next(&amp;mut self) -&gt; Option&lt;(Cow&lt;str&gt;, &amp;dyn Serialize)&gt;;
+}
+<span class="boring">}</span></code></pre>
+<p>A struct’s <code>Serialize::begin()</code> returns <code>Fragment::Map(box)</code> wrapping a state machine that yields key-value pairs one at a time. The JSON writer calls <code>next()</code> in a loop until it returns <code>None</code>.</p>
+<p>For <code>Pagination</code>:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>struct __SerMap&lt;'a&gt; {
+    data: &amp;'a Pagination,
+    state: usize,
+}
+
+impl Map for __SerMap&lt;'_&gt; {
+    fn next(&amp;mut self) -&gt; Option&lt;(Cow&lt;str&gt;, &amp;dyn Serialize)&gt; {
+        let s = self.state;
+        self.state = s + 1;
+        match s {
+            0 =&gt; Some((Cow::Borrowed("limit"),  &amp;self.data.limit)),
+            1 =&gt; Some((Cow::Borrowed("offset"), &amp;self.data.offset)),
+            2 =&gt; Some((Cow::Borrowed("total"),  &amp;self.data.total)),
+            _ =&gt; None,
+        }
+    }
+}
+<span class="boring">}</span></code></pre>
+<p>Simple, zero-copy. The <code>&amp;dyn Serialize</code> reference points directly into the original struct; no cloning, no intermediate representation.</p>
+<h2 id="the-flatten-problem"><a class="header" href="#the-flatten-problem">The flatten problem</a></h2>
+<p>Now consider:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>struct UsersResponse {
+    users: Vec&lt;String&gt;,
+    #[mini(flatten)]
+    pagination: Pagination,
+}
+<span class="boring">}</span></code></pre>
+<p>The JSON looks like <code>{"users":["a","b"],"limit":10,"offset":0,"total":100}</code> — all fields at the same level. Flatten means the parent needs to <em>share</em> the JSON key stream with a child struct it does not know the fields of (at least, not at the source level — the derive macro does know, but we want the generated code to work through trait objects, not hard-coded field lists).</p>
+<h3 id="deserialization-challenge-who-owns-the-keys"><a class="header" href="#deserialization-challenge-who-owns-the-keys">Deserialization challenge: who owns the keys?</a></h3>
+<p>The parent’s <code>Map::key()</code> gets called with <code>"users"</code>, <code>"limit"</code>, <code>"offset"</code>, <code>"total"</code> in some order. It knows about <code>"users"</code> but not the others. It needs to delegate those to <code>Pagination</code>’s deserialization logic.</p>
+<p>But miniserde’s <code>Deserialize::begin(out: &amp;mut Option&lt;Self&gt;)</code> requires a pre-allocated <code>Option&lt;Pagination&gt;</code> — the parent would need to own one. And <code>begin()</code> returns <code>&amp;mut dyn Visitor</code>, not <code>&amp;mut dyn Map</code> — the parent receives a <em>Visitor</em>, but the JSON parser already told the parent it is a map. The parent needs a <code>Map</code> for the child, not a <code>Visitor</code>.</p>
+<h3 id="serialization-challenge-who-yields-the-entries"><a class="header" href="#serialization-challenge-who-yields-the-entries">Serialization challenge: who yields the entries?</a></h3>
+<p>The parent’s <code>ser::Map::next()</code> must yield <code>("users", &amp;self.data.users)</code>, then somehow yield <code>("limit", &amp;self.data.pagination.limit)</code>, <code>("offset", ...)</code>, <code>("total", ...)</code> from the child.</p>
+<p>The parent cannot hardcode the child’s field names (that defeats the purpose of flatten). It needs to call into the child’s <code>ser::Map::next()</code> and forward the results.</p>
+<h2 id="iteration-1-buffer-everything-the-serde-approach"><a class="header" href="#iteration-1-buffer-everything-the-serde-approach">Iteration 1: buffer everything (the serde approach)</a></h2>
+<p>Our first midiserde implementation used the same strategy as serde: buffer unknown keys as <code>Vec&lt;(String, Value)&gt;</code>, then replay them to the child in <code>finish()</code>.</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>// Parent's Map during deserialization
+fn key(&amp;mut self, k: &amp;str) -&gt; Result&lt;&amp;mut dyn Visitor&gt; {
+    match k {
+        "users" =&gt; Ok(Deserialize::begin(&amp;mut self.users)),
+        _ =&gt; {
+            // Buffer unknown keys as Value
+            self.current_key = Some(k.to_string());
+            Ok(Deserialize::begin(&amp;mut self.current_value))
+        }
+    }
+}
+
+fn finish(&amp;mut self) -&gt; Result&lt;()&gt; {
+    // Build a Value::Object from buffered pairs, then deserialize Pagination from it
+    let obj = Value::Object(self.buffer.drain(..).collect());
+    self.pagination = Some(from_value(&amp;obj)?);
+    // ...
+}
+<span class="boring">}</span></code></pre>
+<p>This works, but has several costs:</p>
+<ol>
+<li><strong>Double parsing</strong>: every flattened key-value is parsed once into <code>Value</code>, then deserialized again from <code>Value</code> into the target type.</li>
+<li><strong>Cloning</strong>: <code>Value</code> must be cloned or moved for each field.</li>
+<li><strong>Ordering dependency</strong>: with multiple struct flattens, we needed the user to list which fields belong to which struct: <code>#[mini(flatten = "limit, offset, total")]</code>. Without that, we could not tell which buffered keys go where.</li>
+<li><strong>One-flatten limit</strong>: supporting two struct flattens plus a <code>HashMap</code> catchall was painful — the user had to annotate everything.</li>
+</ol>
+<p>For serialization, the initial approach was similarly blunt: convert the flattened field to <code>Value</code> via <code>to_value()</code>, then iterate the <code>Value::Object</code>’s entries:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>fn next(&amp;mut self) -&gt; Option&lt;(Cow&lt;str&gt;, &amp;dyn Serialize)&gt; {
+    // ... direct fields via match ...
+    // For flatten field:
+    let val = to_value(&amp;self.data.pagination);
+    if let Value::Object(obj) = val {
+        self.buffer = Some(obj.into_iter().collect());
+    }
+    // then drain buffer entries one by one
+}
+<span class="boring">}</span></code></pre>
+<p>Same problem: struct to <code>Value</code> to JSON, two allocation layers.</p>
+<h2 id="iteration-2-boxdyn-any-and-the-escape-hatch"><a class="header" href="#iteration-2-boxdyn-any-and-the-escape-hatch">Iteration 2: <code>Box&lt;dyn Any&gt;</code> and the escape hatch</a></h2>
+<p>To avoid buffering, we needed the parent’s <code>Map</code> to directly delegate <code>key()</code> calls to the child’s <code>Map</code>. But <code>Deserialize::begin()</code> requires <code>&amp;mut Option&lt;Self&gt;</code>, producing a <code>Visitor</code> — not a <code>Map</code>. We needed a way to create a child <code>Map</code> without the place-based API.</p>
+<p>First attempt: a <code>MapBuilder</code> trait that returns <code>Box&lt;dyn Any&gt;</code>:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>trait MapBuilder: de::Map {
+    fn build(&amp;mut self) -&gt; Result&lt;Box&lt;dyn Any&gt;&gt;;
+}
+
+trait DeserializeBuilder {
+    fn create_map() -&gt; Box&lt;dyn MapBuilder&gt;;
+}
+<span class="boring">}</span></code></pre>
+<p>Now the parent can:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>struct __State&lt;'a&gt; {
+    users: Option&lt;Vec&lt;String&gt;&gt;,
+    pagination_builder: Box&lt;dyn MapBuilder&gt;,
+    out: &amp;'a mut Option&lt;UsersResponse&gt;,
+}
+
+impl Map for __State&lt;'_&gt; {
+    fn key(&amp;mut self, k: &amp;str) -&gt; Result&lt;&amp;mut dyn Visitor&gt; {
+        match k {
+            "users" =&gt; Ok(Deserialize::begin(&amp;mut self.users)),
+            _ =&gt; self.pagination_builder.key(k),  // delegate directly!
+        }
+    }
+
+    fn finish(&amp;mut self) -&gt; Result&lt;()&gt; {
+        self.pagination_builder.finish()?;
+        let any = self.pagination_builder.build()?;
+        let pagination = *any.downcast::&lt;Pagination&gt;().map_err(|_| Error)?;
+        // ...
+    }
+}
+<span class="boring">}</span></code></pre>
+<p>This eliminates buffering: JSON keys flow directly to the child’s <code>Map</code>, no intermediate <code>Value</code>. But <code>Box&lt;dyn Any&gt;</code> has its own costs:</p>
+<ul>
+<li><strong>Two heap allocations</strong>: one for <code>Box&lt;dyn MapBuilder&gt;</code>, one for <code>Box&lt;dyn Any&gt;</code> from <code>build()</code>.</li>
+<li><strong>Runtime downcast</strong>: <code>downcast::&lt;Pagination&gt;()</code> is a <code>TypeId</code> comparison. Cheap, but it is a runtime check for something the compiler already knows.</li>
+<li><strong>Not composable</strong>: <code>MapBuilder</code> cannot express “I accept keys X, Y, Z but not others” — it takes <em>all</em> unknown keys, so you still cannot have two struct flattens without field lists.</li>
+</ul>
+<h2 id="iteration-3-typed-flattenmapt-with-accepts_key"><a class="header" href="#iteration-3-typed-flattenmapt-with-accepts_key">Iteration 3: typed <code>FlattenMap&lt;T&gt;</code> with <code>accepts_key</code></a></h2>
+<p>The breakthrough was realizing we needed two things:</p>
+<ol>
+<li><strong>A typed alternative to <code>Box&lt;dyn Any&gt;</code></strong>: if the trait is generic over the output type, no downcast is needed.</li>
+<li><strong>Key routing at the trait level</strong>: each child should declare which keys it handles, so the parent can route keys to the right child at parse time.</li>
+</ol>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>trait FlattenMap&lt;T&gt;: de::Map {
+    fn accepts_key(&amp;self, k: &amp;str) -&gt; bool;
+    fn build(&amp;mut self) -&gt; Result&lt;T&gt;;
+}
+
+trait FlattenDeserialize: Sized {
+    fn create_flatten_map() -&gt; Box&lt;dyn FlattenMap&lt;Self&gt;&gt;;
+}
+<span class="boring">}</span></code></pre>
+<p>Now the parent’s generated <code>key()</code> does this:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>fn key(&amp;mut self, k: &amp;str) -&gt; Result&lt;&amp;mut dyn Visitor&gt; {
+    match k {
+        "users" =&gt; Ok(Deserialize::begin(&amp;mut self.users)),
+        k if self.pagination_builder.accepts_key(k) =&gt; self.pagination_builder.key(k),
+        k if self.metadata_builder.accepts_key(k)   =&gt; self.metadata_builder.key(k),
+        _ =&gt; self.extras_builder.key(k),  // HashMap catchall
+    }
+}
+<span class="boring">}</span></code></pre>
+<p>Multiple struct flattens, no field lists, no buffering, no <code>Box&lt;dyn Any&gt;</code>, no downcast. The <code>accepts_key</code> method is generated by the derive macro — it is just a match against the struct’s field names:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>fn accepts_key(&amp;self, k: &amp;str) -&gt; bool {
+    matches!(k, "limit" | "offset" | "total")
+}
+<span class="boring">}</span></code></pre>
+<p>For <code>HashMap</code> flatten fields, <code>accepts_key</code> always returns <code>true</code> — they are the catchall that absorbs everything no other struct claims.</p>
+<h3 id="why-flattenmapt-is-not-flattenmap-the-object-safety-issue"><a class="header" href="#why-flattenmapt-is-not-flattenmap-the-object-safety-issue">Why <code>FlattenMap&lt;T&gt;</code> is not <code>FlattenMap</code> (the object-safety issue)</a></h3>
+<p>A natural question: why not make <code>FlattenMap</code> non-generic and use <code>build(&amp;mut self) -&gt; Result&lt;Self&gt;</code> with <code>Self</code> as the associated output? Because then <code>Box&lt;dyn FlattenMap&gt;</code> would not work — <code>Self</code> makes the trait not object-safe.</p>
+<p>We need <code>Box&lt;dyn FlattenMap&lt;Pagination&gt;&gt;</code> because the parent holds multiple children of different types. The parent’s state struct looks like:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>struct __KeyMap {
+    users: Option&lt;Vec&lt;String&gt;&gt;,
+    __flatten_pagination: Box&lt;dyn FlattenMap&lt;Pagination&gt;&gt;,
+    __flatten_metadata: Box&lt;dyn FlattenMap&lt;Metadata&gt;&gt;,
+    __flatten_extra: Box&lt;dyn FlattenMap&lt;HashMap&lt;String, Value&gt;&gt;&gt;,
+}
+<span class="boring">}</span></code></pre>
+<p>Each box erases the concrete builder type but preserves the output type — exactly the right level of abstraction for the parent’s <code>finish()</code> to call <code>build()</code> and get a typed result.</p>
+<h3 id="monomorphization-concern"><a class="header" href="#monomorphization-concern">Monomorphization concern</a></h3>
+<p>Does <code>FlattenMap&lt;T&gt;</code> re-introduce serde’s monomorphization problem? No. Each <code>FlattenMap&lt;Pagination&gt;</code> is instantiated exactly once — for <code>Pagination</code>’s own builder. The parent references it through <code>Box&lt;dyn FlattenMap&lt;Pagination&gt;&gt;</code>, a trait object call. There is one vtable per flatten-able struct, and the parent’s code is fully monomorphization-free.</p>
+<p>Compare with serde, where <code>Deserialize&lt;'de&gt;</code> is monomorphized for every combination of deserializer + data type, and <code>flatten</code> adds <code>_serde::__private::de::Content</code> buffering on top.</p>
+<h2 id="the-serialization-battle"><a class="header" href="#the-serialization-battle">The serialization battle</a></h2>
+<p>With deserialization solved elegantly, we expected serialization to be straightforward. We designed a parallel trait:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>trait SerializeMapBuilder {
+    fn create_ser_map(&amp;self) -&gt; Box&lt;dyn ser::Map + '_&gt;;
+}
+<span class="boring">}</span></code></pre>
+<p>A parent struct with <code>#[mini(flatten)] pagination: Pagination</code> would:</p>
+<ol>
+<li>Yield its own direct fields normally.</li>
+<li>When it reaches the flatten field, call <code>pagination.create_ser_map()</code> to get a <code>Box&lt;dyn ser::Map&gt;</code>.</li>
+<li>Drain entries from that inner map, forwarding them as its own.</li>
+</ol>
+<p>Simple in theory. The first implementation:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>struct __Map&lt;'a&gt; {
+    data: &amp;'a UsersResponse,
+    state: usize,
+    flatten_ser: Option&lt;Box&lt;dyn ser::Map + 'a&gt;&gt;,
+}
+
+impl ser::Map for __Map&lt;'_&gt; {
+    //                    The returned &amp;dyn Serialize has the lifetime of &amp;mut self.
+    //                    vvvvvvvvvv                     vvvvvvvvvvvvvvvvv
+    fn next(&amp;mut self) -&gt; Option&lt;(Cow&lt;str&gt;, &amp;dyn Serialize)&gt; {
+        loop {
+            if let Some(ref mut fm) = self.flatten_ser {
+            //         ^^^^^^^^^^^ BORROW STARTS: mutable borrow of self.flatten_ser
+                if let Some(entry) = fm.next() {
+                    return Some(entry);
+                    //         ^^^^^ On this path, the borrow escapes to the caller
+                    //               via the return value's lifetime (tied to &amp;mut self).
+                    //               Rust must assume it lives until the next call to next().
+                }
+            }
+            // The compiler cannot prove the borrow from `ref mut fm` above has ended,
+            // because `return Some(entry)` on another branch extended it to the caller.
+            if self.flatten_ser.is_some() {
+                self.flatten_ser = None;
+                //               ^^^^ CONFLICT: assigns to self.flatten_ser while the
+                //                    borrow from `ref mut fm` may still be live.
+                //                    E0506: cannot assign to `self.flatten_ser`
+                //                           because it is borrowed
+                self.state += 1;
+                continue;
+            }
+            // ... state machine for direct fields ...
+        }
+    }
+}
+<span class="boring">}</span></code></pre>
+<p><strong>This does not compile.</strong> The borrow checker reports:</p>
+<blockquote>
+<p><code>E0506: cannot assign to self.flatten_ser because it is borrowed</code></p>
+</blockquote>
+<h3 id="why-the-borrow-checker-is-right"><a class="header" href="#why-the-borrow-checker-is-right">Why the borrow checker is right</a></h3>
+<p>The returned <code>&amp;dyn Serialize</code> borrows from <code>&amp;mut self</code>. When the inner map’s <code>fm.next()</code> returns <code>Some(entry)</code>, <code>entry</code> contains a reference whose lifetime is tied to <code>&amp;mut self</code>. Within a loop body, Rust sees the following conflict:</p>
+<ul>
+<li><strong>Iteration N</strong>: <code>ref mut fm</code> borrows <code>self.flatten_ser</code>. If <code>fm.next()</code> returns <code>Some(entry)</code>, the <code>return</code> extends that borrow to the caller — it must live until the <em>next</em> call to <code>next()</code>.</li>
+<li><strong>Iteration N+1</strong>: <code>self.flatten_ser = None</code> tries to write to the same memory.</li>
+</ul>
+<p>The <code>return</code> on one path and the <code>= None</code> on another are mutually exclusive at runtime. But the borrow checker analyzes the loop body as a single region and cannot prove non-aliasing — it must conservatively assume the returned reference could still be live when the loop re-enters.</p>
+<h3 id="failed-fixes"><a class="header" href="#failed-fixes">Failed fixes</a></h3>
+<p><strong>Recursion instead of loop</strong>: replacing <code>continue</code> with <code>return self.next()</code> hits the same problem — the compiler sees that the recursive call could re-borrow <code>self.flatten_ser</code> while the previous call’s return value is still live.</p>
+<p><strong>Two borrow scopes</strong>: splitting the <code>if let</code> into two consecutive blocks (one to try <code>next()</code>, one to clear) does not help in a loop because the compiler treats the entire loop body as one borrow region.</p>
+<h3 id="the-solution-one-field-per-flatten-no-loop"><a class="header" href="#the-solution-one-field-per-flatten-no-loop">The solution: one field per flatten, no loop</a></h3>
+<p>The fix came from the prototype code in our exploration crate, where a single flatten field worked fine:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>fn next(&amp;mut self) -&gt; Option&lt;(Cow&lt;str&gt;, &amp;dyn Serialize)&gt; {
+    if self.state == 0 {
+        self.state = 1;
+        return Some((Cow::Borrowed("users"), &amp;self.data.users));
+    }
+    // Initialize inner map on first visit
+    if self.flatten_map.is_none() {
+        self.flatten_map = Some(
+            SerializeMapBuilder::create_ser_map(&amp;self.data.pagination),
+        );
+    }
+    // Drain it
+    if let Some(ref mut m) = self.flatten_map {
+        return m.next();
+    }
+    None
+}
+<span class="boring">}</span></code></pre>
+<p>This compiles because there is no loop and no mutation of <code>self.flatten_map</code> while a reference from <code>m.next()</code> is live — the <code>return m.next()</code> is a tail return, so the reference escapes to the <em>caller</em>, not back into the same function.</p>
+<p>But this only works for one flatten field. With two — <code>pagination</code> and <code>metadata</code> — we need to detect when the first inner map is exhausted and switch to the second.</p>
+<p>The generalized solution uses <strong>one <code>Option&lt;Box&lt;dyn Map&gt;&gt;</code> per flatten field</strong> and a <strong>sequential if-chain</strong> instead of a loop:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>struct __Map&lt;'a&gt; {
+    data: &amp;'a FullResponse,
+    state: usize,
+    __flatten_0: Option&lt;Box&lt;dyn ser::Map + 'a&gt;&gt;,  // pagination
+    __flatten_1: Option&lt;Box&lt;dyn ser::Map + 'a&gt;&gt;,  // metadata
+}
+
+impl ser::Map for __Map&lt;'_&gt; {
+    fn next(&amp;mut self) -&gt; Option&lt;(Cow&lt;str&gt;, &amp;dyn Serialize)&gt; {
+        // State 0: direct field "id"
+        if self.state == 0 {
+            self.state = 1;
+            return Some((Cow::Borrowed("id"), &amp;self.data.id));
+        }
+        // State 1: drain pagination
+        if self.state == 1 {
+            if self.__flatten_0.is_none() {
+                self.__flatten_0 = Some(
+                    SerializeMapBuilder::create_ser_map(&amp;self.data.pagination)
+                );
+            }
+            if let Some(ref mut m) = self.__flatten_0 {
+                if let Some(entry) = m.next() {
+                    return Some(entry);
+                }
+            }
+            self.state = 2;  // OK: m is no longer borrowed
+        }
+        // State 2: drain metadata
+        if self.state == 2 {
+            if self.__flatten_1.is_none() {
+                self.__flatten_1 = Some(
+                    SerializeMapBuilder::create_ser_map(&amp;self.data.metadata)
+                );
+            }
+            if let Some(ref mut m) = self.__flatten_1 {
+                if let Some(entry) = m.next() {
+                    return Some(entry);
+                }
+            }
+            self.state = 3;
+        }
+        None
+    }
+}
+<span class="boring">}</span></code></pre>
+<p>Why this works: Rust’s <strong>partial borrow analysis</strong> can see that <code>self.__flatten_0</code>, <code>self.__flatten_1</code>, and <code>self.state</code> are disjoint struct fields. Within each <code>if self.state == N</code> block, only one <code>__flatten_N</code> is borrowed. When <code>m.next()</code> returns <code>None</code>, the <code>ref mut m</code> borrow ends at the closing brace of the <code>if let</code>, and <code>self.state = N+1</code> touches a different field. The function returns <code>None</code> at the bottom, after all if-blocks have fallen through — no loop needed.</p>
+<p>The <code>return Some(entry)</code> exits the function, extending the borrow to the caller (which is fine: <code>Map::next</code>’s signature says the returned reference borrows from <code>&amp;mut self</code>). On the next call, <code>self.state</code> has already advanced past the exhausted flatten field, so we never re-enter that block.</p>
+<h3 id="hashmap-flatten-reusing-existing-serialize-impls"><a class="header" href="#hashmap-flatten-reusing-existing-serialize-impls">HashMap flatten: reusing existing Serialize impls</a></h3>
+<p>Initially, <code>HashMap</code> flatten used a different path: <code>to_value()</code> followed by buffer iteration. But miniserde already implements <code>Serialize</code> for <code>HashMap</code> — its <code>begin()</code> returns <code>Fragment::Map(box)</code> wrapping a streaming iterator over the map’s entries. We added blanket <code>SerializeMapBuilder</code> impls:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>impl&lt;K, V, H&gt; SerializeMapBuilder for HashMap&lt;K, V, H&gt;
+where K: Hash + Eq + ToString, V: Serialize, H: BuildHasher,
+{
+    fn create_ser_map(&amp;self) -&gt; Box&lt;dyn ser::Map + '_&gt; {
+        match Serialize::begin(self) {
+            Fragment::Map(m) =&gt; m,
+            _ =&gt; unreachable!(),
+        }
+    }
+}
+<span class="boring">}</span></code></pre>
+<p>With this, the derive macro treats all flatten fields identically — struct or map — using the same <code>create_ser_map</code> + if-chain pattern. The <code>to_value</code> buffering is gone entirely from serialization.</p>
+<h2 id="the-full-trait-landscape"><a class="header" href="#the-full-trait-landscape">The full trait landscape</a></h2>
+<p>Here is the final set of traits that midiserde adds on top of miniserde:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Trait</th><th>Purpose</th><th>Generated for</th></tr>
+</thead>
+<tbody>
+<tr><td><code>FlattenMap&lt;T&gt;</code></td><td>Extends <code>de::Map</code> with <code>accepts_key</code> + typed <code>build()</code></td><td>Every derived struct</td></tr>
+<tr><td><code>FlattenDeserialize</code></td><td>Factory: <code>create_flatten_map() -&gt; Box&lt;dyn FlattenMap&lt;Self&gt;&gt;</code></td><td>Every derived struct, plus <code>HashMap</code>/<code>BTreeMap</code></td></tr>
+<tr><td><code>SerializeMapBuilder</code></td><td>Factory: <code>create_ser_map(&amp;self) -&gt; Box&lt;dyn ser::Map + '_&gt;</code></td><td>Every derived struct, plus <code>HashMap</code>/<code>BTreeMap</code></td></tr>
+</tbody>
+</table>
+</div>
+<p>Three traits, all operating through trait objects, all generated by the derive macro. No monomorphization explosion. No <code>Box&lt;dyn Any&gt;</code>. No buffering for struct flattens.</p>
+<h2 id="benchmark-results"><a class="header" href="#benchmark-results">Benchmark results</a></h2>
+<p>Comparing the streaming implementation against the previous buffer-based approach:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Benchmark</th><th>Before (buffered)</th><th>After (streaming)</th><th>Change</th></tr>
+</thead>
+<tbody>
+<tr><td><code>deser/flatten_struct/small</code></td><td>~325 ns</td><td>~183 ns</td><td><strong>-43%</strong></td></tr>
+<tr><td><code>deser/flatten_struct/medium</code></td><td>~737 ns</td><td>~424 ns</td><td><strong>-42%</strong></td></tr>
+<tr><td><code>ser/flatten_struct/small</code></td><td>~385 ns</td><td>~204 ns</td><td><strong>-47%</strong></td></tr>
+<tr><td><code>ser/flatten_struct/medium</code></td><td>~467 ns</td><td>~304 ns</td><td><strong>-35%</strong></td></tr>
+<tr><td><code>ser/flatten_combo</code> (struct + HashMap)</td><td>~448 ns</td><td>~326 ns</td><td><strong>-27%</strong></td></tr>
+</tbody>
+</table>
+</div>
+<p>The struct flatten improvements come from eliminating the <code>Value</code> intermediate. The combo benchmark (struct flatten + HashMap flatten) shows the HashMap <code>SerializeMapBuilder</code> uplift — switching from <code>to_value</code> + buffer to direct streaming.</p>
+<p>Deserialization and serialization of non-flatten structs are unchanged — the streaming traits add zero overhead when <code>#[mini(flatten)]</code> is not used.</p>
+<h3 id="head-to-head-midiserde-vs-serde_json"><a class="header" href="#head-to-head-midiserde-vs-serde_json">Head to head: midiserde vs serde_json</a></h3>
+<p>The before/after numbers show the streaming approach is faster than our own buffered baseline. But how does it compare to serde_json — the production-grade, monomorphized, battle-tested library? We ran identical payloads through equivalent types derived with <code>#[derive(serde::Serialize, serde::Deserialize)]</code> and <code>#[serde(flatten)]</code>.</p>
+<p><strong>Raw throughput (median, lower is better):</strong></p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Benchmark</th><th>midiserde</th><th>serde_json</th><th>ratio</th></tr>
+</thead>
+<tbody>
+<tr><td>deser/plain (no flatten)</td><td>161 ns</td><td>102 ns</td><td>1.58x</td></tr>
+<tr><td>deser/flatten_struct/small</td><td>187 ns</td><td>162 ns</td><td>1.15x</td></tr>
+<tr><td>deser/flatten_struct/medium</td><td>431 ns</td><td>406 ns</td><td>1.06x</td></tr>
+<tr><td>deser/flatten_combo (struct + HashMap)</td><td>466 ns</td><td>362 ns</td><td>1.29x</td></tr>
+<tr><td>ser/plain (no flatten)</td><td>187 ns</td><td>52 ns</td><td>3.6x</td></tr>
+<tr><td>ser/flatten_struct/small</td><td>210 ns</td><td>53 ns</td><td>3.96x</td></tr>
+<tr><td>ser/flatten_struct/medium</td><td>298 ns</td><td>96 ns</td><td>3.1x</td></tr>
+<tr><td>ser/flatten_combo (struct + HashMap)</td><td>321 ns</td><td>73 ns</td><td>4.4x</td></tr>
+</tbody>
+</table>
+</div>
+<p>Serde_json is faster in absolute terms — substantially so for serialization. That is the monomorphization trade-off in action: serde_json’s <code>Serializer</code> is a concrete type, its <code>serialize_str</code> is a direct function call that writes bytes into a <code>Vec&lt;u8&gt;</code>, and the compiler inlines aggressively. Midiserde routes everything through <code>&amp;dyn Serialize</code> → <code>Fragment</code> → <code>Box&lt;dyn ser::Map&gt;</code>, paying for dynamic dispatch and heap allocation on every nested value. That overhead is the price of a 6-minute build and a 12 MB binary instead of 19 minutes and 40 MB.</p>
+<p>The more revealing metric is the <strong>flatten tax</strong> — how much overhead <code>#[flatten]</code> adds relative to each framework’s own non-flatten baseline:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th></th><th>midiserde</th><th>serde_json</th></tr>
+</thead>
+<tbody>
+<tr><td>deser/flatten_struct (small)</td><td>+16%</td><td>+59%</td></tr>
+<tr><td>deser/flatten_struct (medium)</td><td>+167%</td><td>+298%</td></tr>
+<tr><td>deser/flatten_combo</td><td>+189%</td><td>+255%</td></tr>
+<tr><td>ser/flatten_struct (small)</td><td>+12%</td><td>+2.5%</td></tr>
+<tr><td>ser/flatten_struct (medium)</td><td>+59%</td><td>+86%</td></tr>
+<tr><td>ser/flatten_combo</td><td>+71%</td><td>+40%</td></tr>
+</tbody>
+</table>
+</div>
+<p>On <strong>deserialization</strong>, midiserde’s streaming <code>FlattenMap</code> with <code>accepts_key</code> routing consistently adds less relative overhead than serde’s <code>Content</code> buffering. Serde pays a 59% penalty for a small struct flatten; midiserde pays 16%. At medium payloads the gap widens: serde’s +298% vs midiserde’s +167%. This is the direct result of eliminating the buffer-and-replay cycle — midiserde routes each key to the right builder as it arrives, touching the data once.</p>
+<p>On <strong>serialization</strong>, serde’s <code>FlatMapSerializer</code> is cleverly designed — it writes directly into the parent <code>SerializeMap</code> without any intermediate representation, so its flatten overhead is near-zero for small payloads. Midiserde’s trait-object-based <code>ser::Map</code> chaining pays more per entry due to dynamic dispatch. The structural advantage of midiserde’s approach shows up more clearly at medium payloads where serde’s overhead (+86%) actually exceeds midiserde’s (+59%), likely because serde_json must still resolve the <code>FlatMapSerializer</code> → <code>SerializeMap</code> indirection for every key-value pair and the cost scales with entry count.</p>
+<p>The takeaway: if your bottleneck is raw JSON throughput on a small number of types, serde_json wins on speed. If your bottleneck is 7,000 types that take 19 minutes to compile and you use <code>#[flatten]</code> extensively, midiserde gives you dramatically faster builds, smaller binaries, and a flatten implementation that scales better with payload size — especially on the deserialization side where serde’s buffering hurts most.</p>
+<blockquote>
+<p><strong>Where to find serde’s flatten buffering in the source:</strong></p>
+<ul>
+<li>Deserialization: <a href="https://github.com/serde-rs/serde/blob/master/serde/src/private/de.rs"><code>serde/src/private/de.rs:3184</code></a> — <code>FlatMapDeserializer</code> wraps <code>&amp;mut Vec&lt;Option&lt;(Content, Content)&gt;&gt;</code> and scans the buffer per field via <code>flat_map_take_entry</code>.</li>
+<li>Serialization: <a href="https://github.com/serde-rs/serde/blob/master/serde/src/private/ser.rs"><code>serde/src/private/ser.rs:1003</code></a> — <code>FlatMapSerializer</code> wraps <code>&amp;'a mut M</code> where <code>M: SerializeMap</code>, writing directly without buffering.</li>
+<li>The <code>Content</code> enum: <a href="https://github.com/serde-rs/serde/blob/master/serde_core/src/private/content.rs"><code>serde_core/src/private/content.rs</code></a> — serde’s internal <code>Value</code> type used as the intermediate buffer.</li>
+</ul>
+</blockquote>
+<h2 id="beyond-flatten-midiserdes-feature-set"><a class="header" href="#beyond-flatten-midiserdes-feature-set">Beyond flatten: midiserde’s feature set</a></h2>
+<p>While flatten was the most technically challenging feature, midiserde provides a broader set of serde-compatible attributes:</p>
+<p><strong><code>#[mini(rename = "json_key")]</code></strong> — Field and variant renaming for camelCase APIs or unconventional JSON naming.</p>
+<p><strong><code>#[mini(default)]</code> / <code>#[mini(default = "path")]</code></strong> — Missing-field handling. The plain form uses <code>Default::default()</code>, the path form calls a custom function <code>fn() -&gt; T</code>. This avoids serde’s requirement for the entire struct to be <code>Default</code>.</p>
+<p><strong><code>#[mini(with = "module")]</code></strong> — Custom serialization/deserialization. The module provides <code>begin(out: &amp;mut Option&lt;T&gt;) -&gt; &amp;mut dyn Visitor</code> and <code>serialize(value: &amp;T) -&gt; Fragment</code>. Midiserde ships adapters for <code>base64</code> (<code>Vec&lt;u8&gt;</code> as base64 strings), <code>rfc3339</code> and <code>timestamp</code> (chrono <code>DateTime&lt;Utc&gt;</code>), and <code>time_delta</code> (chrono <code>TimeDelta</code> as <code>[seconds, nanoseconds]</code> arrays).</p>
+<p><strong><code>#[mini(skip)]</code>, <code>#[mini(skip_serializing)]</code>, <code>#[mini(skip_deserializing)]</code></strong> — Field visibility control, matching serde’s behavior.</p>
+<p><strong><code>#[mini(skip_serializing_if = "path")]</code></strong> — Conditional serialization. <code>Option::is_none</code> and <code>Vec::is_empty</code> are common predicates.</p>
+<p><strong><code>from_value</code> / <code>to_value</code></strong> — miniserde does not ship these. Midiserde adds them, enabling the two-stage deserialization pattern that serde_json users rely on for polymorphic dispatch, config merging, and partial deserialization.</p>
+<p>All of these are implemented as proc-macro codegen producing trait-object-based code — no monomorphization, no generic <code>Serializer&lt;S&gt;</code> or <code>Deserializer&lt;D&gt;</code> bounds. The derive macro generates the same compact code regardless of how many types use it.</p>
+<h2 id="lessons-learned"><a class="header" href="#lessons-learned">Lessons learned</a></h2>
+<p><strong>Trait signatures constrain architecture.</strong> <code>ser::Map::next(&amp;mut self) -&gt; Option&lt;(Cow&lt;str&gt;, &amp;dyn Serialize)&gt;</code> — that <code>&amp;dyn Serialize</code> with lifetime tied to <code>&amp;mut self</code> is what made streaming serialization of flatten fields a puzzle. The signature is correct (the values <em>are</em> borrowed from the map’s state), but it meant we could not use a loop to drain an inner map and then mutate the field holding it. The workaround — per-field storage with sequential if-chains — works precisely because Rust can do partial borrow analysis on distinct struct fields.</p>
+<p><strong><code>Box&lt;dyn Any&gt;</code> is a code smell, not a solution.</strong> Our first deserialization approach used <code>Box&lt;dyn Any&gt;</code> and <code>downcast</code> because we could not express a typed builder through miniserde’s existing traits. Adding <code>FlattenMap&lt;T&gt;</code> — a trait generic in its output but used as <code>Box&lt;dyn FlattenMap&lt;Pagination&gt;&gt;</code> — gave us type safety, fewer allocations, and better performance, all while remaining object-safe.</p>
+<p><strong>Key routing belongs at the trait level.</strong> <code>accepts_key(&amp;self, k: &amp;str) -&gt; bool</code> turned out to be the single most important method in the design. It eliminated field lists, enabled multiple struct flattens, and removed the buffering that both serde and our initial implementation relied on. The cost — one string-match per key per flattened struct — is negligible compared to the JSON parsing itself.</p>
+<p><strong>The borrow checker rewards structural thinking.</strong> Every borrow error we hit had a structural fix. The loop-based serializer failed not because of a compiler limitation, but because a shared <code>Option&lt;Box&lt;dyn Map&gt;&gt;</code> genuinely created an aliasing hazard across loop iterations. Giving each flatten its own field resolved it at the type level, and the resulting code is both clearer and faster.</p>
+<h2 id="try-it-break-it-tell-us"><a class="header" href="#try-it-break-it-tell-us">Try it, break it, tell us</a></h2>
+<p>midiserde is available on <a href="https://crates.io/crates/midiserde">crates.io</a> and <a href="https://codeberg.org/noclue/midiserde">Codeberg</a>. If your project uses serde primarily for JSON and you are tired of watching <code>cargo build</code> crawl through monomorphization — especially with hundreds or thousands of types — give it a try. The migration path is mechanical: swap <code>serde</code> derives for <code>midiserde</code> derives, replace <code>#[serde(...)]</code> with <code>#[mini(...)]</code>, and see what breaks.</p>
+<p>We are actively looking for edge cases. The flatten macro generates non-trivial code — nested flattens, flattens inside generic structs, flattens combined with <code>skip_serializing_if</code> and <code>with</code> adapters — and we want to know where it falls over. File issues, send patches, or just tell us what serde attribute you reached for that was not there.</p>
+<p>On the roadmap: tagged enum deserialization (serde’s <code>#[serde(tag = "type")]</code> discriminator pattern) is next. The ownership puzzle there is different — you need to peek at one key to decide which variant to deserialize, then replay the rest — but we suspect the <code>FlattenMap</code> + <code>accepts_key</code> machinery gives us a head start.</p>
+<p>There is also a nice circle to close. vim_rs currently inlines all parent fields into every child’s serializer and deserializer because vim_build has total type knowledge. With midiserde’s <code>FlattenMap</code> and <code>SerializeMapBuilder</code> traits, that is no longer necessary — vim_build could emit <code>#[mini(flatten)]</code> on the parent field and let the derive macro handle composition through trait objects. The generated code would shrink dramatically (every <code>VirtualDevice</code> child currently duplicates 9 field slots and match arms), and vim_build would no longer need to walk the inheritance chain during code generation. It trades a small amount of runtime overhead (one <code>Box&lt;dyn FlattenMap&gt;</code> per ancestor) for a large reduction in generated code and generator complexity. Whether that trade-off is worth it depends on the project — but the option now exists.</p>
+<p>If the vim_rs numbers resonate with your codebase, the flatten story in this article is the hardest part of the migration. The rest is just implementation.</p>
+<div style="break-before: page; page-break-before: always;"></div>
+<h1 id="changelog"><a class="header" href="#changelog">Changelog</a></h1>
+<h2 id="011"><a class="header" href="#011">0.1.1</a></h2>
+<h3 id="breaking-changes"><a class="header" href="#breaking-changes">Breaking changes</a></h3>
+<ul>
+<li><code>#[mini(flatten = "field1, field2, ...")]</code> field lists are now <strong>ignored</strong> (previously required when combining multiple struct flattens). Existing code using field lists still compiles but the lists have no effect. Remove them at your convenience.</li>
+</ul>
+<h3 id="improvements"><a class="header" href="#improvements">Improvements</a></h3>
+<ul>
+<li><strong>Streaming flatten deserialization</strong>: Struct flatten fields are now deserialized via <code>FlattenMap::accepts_key</code> routing, eliminating the buffer-and-replay double-parse overhead. Only HashMap/BTreeMap flatten fields still use buffering.</li>
+<li><strong>Streaming flatten serialization</strong>: All flatten fields (struct and map) are now serialized via <code>SerializeMapBuilder::create_ser_map</code>, streaming entries directly without an intermediate <code>Value</code> allocation. Midiserde adds <code>SerializeMapBuilder</code> impls for <code>HashMap</code> and <code>BTreeMap</code>, extracting the <code>Fragment::Map</code> from their existing <code>miniserde::Serialize::begin()</code>, so map flatten no longer uses <code>to_value</code> + buffer.</li>
+<li><strong>Multiple struct flattens</strong>: Any number of <code>#[mini(flatten)]</code> struct fields are supported in a single parent, with no ordering constraints and no field-list annotations.</li>
+<li><strong>New public traits</strong>: <code>FlattenMap&lt;T&gt;</code>, <code>FlattenDeserialize</code>, and <code>SerializeMapBuilder</code> are generated for every derived struct, enabling efficient programmatic flatten composition.</li>
+<li><strong>Compile-time validation</strong>: At most one map (HashMap/BTreeMap) flatten field is allowed per struct; a clear error is emitted otherwise.</li>
+</ul>
+<h2 id="unreleased"><a class="header" href="#unreleased">Unreleased</a></h2>
+
+                    </main>
+
+                    <nav class="nav-wrapper" aria-label="Page navigation">
+                        <!-- Mobile navigation buttons -->
+
+
+                        <div style="clear: both"></div>
+                    </nav>
+                </div>
+            </div>
+
+            <nav class="nav-wide-wrapper" aria-label="Page navigation">
+
+            </nav>
+
+        </div>
+
+        <template id=fa-eye><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M288 32c-80.8 0-145.5 36.8-192.6 80.6C48.6 156 17.3 208 2.5 243.7c-3.3 7.9-3.3 16.7 0 24.6C17.3 304 48.6 356 95.4 399.4C142.5 443.2 207.2 480 288 480s145.5-36.8 192.6-80.6c46.8-43.5 78.1-95.4 93-131.1c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C433.5 68.8 368.8 32 288 32zM432 256c0 79.5-64.5 144-144 144s-144-64.5-144-144s64.5-144 144-144s144 64.5 144 144zM288 192c0 35.3-28.7 64-64 64c-11.5 0-22.3-3-31.6-8.4c-.2 2.8-.4 5.5-.4 8.4c0 53 43 96 96 96s96-43 96-96s-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6z"/></svg></span></template>
+        <template id=fa-eye-slash><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M38.8 5.1C28.4-3.1 13.3-1.2 5.1 9.2S-1.2 34.7 9.2 42.9l592 464c10.4 8.2 25.5 6.3 33.7-4.1s6.3-25.5-4.1-33.7L525.6 386.7c39.6-40.6 66.4-86.1 79.9-118.4c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C465.5 68.8 400.8 32 320 32c-68.2 0-125 26.3-169.3 60.8L38.8 5.1zM223.1 149.5C248.6 126.2 282.7 112 320 112c79.5 0 144 64.5 144 144c0 24.9-6.3 48.3-17.4 68.7L408 294.5c5.2-11.8 8-24.8 8-38.5c0-53-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6c0 10.2-2.4 19.8-6.6 28.3l-90.3-70.8zm223.1 298L373 389.9c-16.4 6.5-34.3 10.1-53 10.1c-79.5 0-144-64.5-144-144c0-6.9 .5-13.6 1.4-20.2L83.1 161.5C60.3 191.2 44 220.8 34.5 243.7c-3.3 7.9-3.3 16.7 0 24.6c14.9 35.7 46.2 87.7 93 131.1C174.5 443.2 239.2 480 320 480c47.8 0 89.9-12.9 126.2-32.5z"/></svg></span></template>
+        <template id=fa-copy><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M502.6 70.63l-61.25-61.25C435.4 3.371 427.2 0 418.7 0H255.1c-35.35 0-64 28.66-64 64l.0195 256C192 355.4 220.7 384 256 384h192c35.2 0 64-28.8 64-64V93.25C512 84.77 508.6 76.63 502.6 70.63zM464 320c0 8.836-7.164 16-16 16H255.1c-8.838 0-16-7.164-16-16L239.1 64.13c0-8.836 7.164-16 16-16h128L384 96c0 17.67 14.33 32 32 32h47.1V320zM272 448c0 8.836-7.164 16-16 16H63.1c-8.838 0-16-7.164-16-16L47.98 192.1c0-8.836 7.164-16 16-16H160V128H63.99c-35.35 0-64 28.65-64 64l.0098 256C.002 483.3 28.66 512 64 512h192c35.2 0 64-28.8 64-64v-32h-47.1L272 448z"/></svg></span></template>
+        <template id=fa-play><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M73 39c-14.8-9.1-33.4-9.4-48.5-.9S0 62.6 0 80V432c0 17.4 9.4 33.4 24.5 41.9s33.7 8.1 48.5-.9L361 297c14.3-8.7 23-24.2 23-41s-8.7-32.2-23-41L73 39z"/></svg></span></template>
+        <template id=fa-clock-rotate-left><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M75 75L41 41C25.9 25.9 0 36.6 0 57.9V168c0 13.3 10.7 24 24 24H134.1c21.4 0 32.1-25.9 17-41l-30.8-30.8C155 85.5 203 64 256 64c106 0 192 86 192 192s-86 192-192 192c-40.8 0-78.6-12.7-109.7-34.4c-14.5-10.1-34.4-6.6-44.6 7.9s-6.6 34.4 7.9 44.6C151.2 495 201.7 512 256 512c141.4 0 256-114.6 256-256S397.4 0 256 0C185.3 0 121.3 28.7 75 75zm181 53c-13.3 0-24 10.7-24 24V256c0 6.4 2.5 12.5 7 17l72 72c9.4 9.4 24.6 9.4 33.9 0s9.4-24.6 0-33.9l-65-65V152c0-13.3-10.7-24-24-24z"/></svg></span></template>
+
+
+
+        <script>
+            window.playground_copyable = true;
+        </script>
+
+
+        <script src="elasticlunr-ef4e11c1.min.js"></script>
+        <script src="mark-09e88c2c.min.js"></script>
+        <script src="searcher-c2a407aa.js"></script>
+
+        <script src="clipboard-1626706a.min.js"></script>
+        <script src="highlight-abc7f01d.js"></script>
+        <script src="book-a0b12cfe.js"></script>
+
+        <!-- Custom JS scripts -->
+
+        <script>
+        window.addEventListener('load', function() {
+            window.setTimeout(window.print, 100);
+        });
+        </script>
+
+
+    </div>
+    </body>
+</html>
