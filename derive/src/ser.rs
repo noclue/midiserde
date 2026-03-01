@@ -4,9 +4,8 @@
 //! - `miniserde::Serialize` via `SerializeMapBuilder::create_ser_map`
 //! - `midiserde::SerializeMapBuilder` (factory for `ser::Map`)
 //!
-//! Flatten serialization uses `SerializeMapBuilder::create_ser_map` for struct
-//! flatten fields (streaming, no intermediate Value). HashMap/BTreeMap flatten
-//! still uses `to_value` + buffer iteration.
+//! All flatten fields (struct and map) use `SerializeMapBuilder::create_ser_map`
+//! for streaming serialization with no intermediate Value allocation.
 
 use crate::{attr, bound, fallback};
 use proc_macro2::{Span, TokenStream};
