@@ -330,8 +330,8 @@ struct __Map<'a> {
 }
 
 impl ser::Map for __Map<'_> {
-    //                    The returned &dyn Serialize has the lifetime of &mut self.
-    //                    vvvvvvvvvv                     vvvvvvvvvvvvvvvvv
+    //     The returned &dyn Serialize has the lifetime of &mut self.
+    //     vvvvvvvvvv                     vvvvvvvvvvvvvvvvv
     fn next(&mut self) -> Option<(Cow<str>, &dyn Serialize)> {
         loop {
             if let Some(ref mut fm) = self.flatten_ser {
@@ -347,10 +347,10 @@ impl ser::Map for __Map<'_> {
             // because `return Some(entry)` on another branch extended it to the caller.
             if self.flatten_ser.is_some() {
                 self.flatten_ser = None;
-                //               ^^^^ CONFLICT: assigns to self.flatten_ser while the
-                //                    borrow from `ref mut fm` may still be live.
-                //                    E0506: cannot assign to `self.flatten_ser`
-                //                           because it is borrowed
+                //                ^^^^ CONFLICT: assigns to self.flatten_ser while the
+                //                     borrow from `ref mut fm` may still be live.
+                //                     E0506: cannot assign to `self.flatten_ser`
+                //                            because it is borrowed
                 self.state += 1;
                 continue;
             }
@@ -588,3 +588,66 @@ On the roadmap: tagged enum deserialization (serde's `#[serde(tag = "type")]` di
 There is also a nice circle to close. vim_rs currently inlines all parent fields into every child's serializer and deserializer because vim_build has total type knowledge. With midiserde's `FlattenMap` and `SerializeMapBuilder` traits, that is no longer necessary — vim_build could emit `#[mini(flatten)]` on the parent field and let the derive macro handle composition through trait objects. The generated code would shrink dramatically (every `VirtualDevice` child currently duplicates 9 field slots and match arms), and vim_build would no longer need to walk the inheritance chain during code generation. It trades a small amount of runtime overhead (one `Box<dyn FlattenMap>` per ancestor) for a large reduction in generated code and generator complexity. Whether that trade-off is worth it depends on the project — but the option now exists.
 
 If the vim_rs numbers resonate with your codebase, the flatten story in this article is the hardest part of the migration. The rest is just implementation.
+
+## Appendix: applying flatten traits to generated code — the vim_rs experiment
+
+The closing paragraph above hypothesized that vim_build could use `FlattenMap` and `SerializeMapBuilder` to delegate parent field handling to parent types, shrinking generated code and simplifying the generator. We ran the experiment. The results were instructive — and negative.
+
+### Setup
+
+We created a branch (`topic/midiserde`) where vim_build's code generator was modified to:
+
+- Emit `SerializeMapBuilder` for every struct. Each type's `create_ser_map()` returns a `Box<dyn ser::Map>` that delegates to the parent's `create_ser_map()` via the if-chain pattern (section "The solution: one field per flatten, no loop"), then yields only its own fields. A `TypeNameWrapper` struct prepends `_typeName` before delegating to the data map.
+- Emit `FlattenDeserialize` and `FlattenMap<T>` for every struct. Each type's `Fields` struct holds a `Box<dyn FlattenMap<ParentType>>` instead of duplicating parent field slots. `key()` checks own fields first, then delegates to `parent_map.accepts_key()` / `parent_map.key()`. `build()` calls `parent_map.build()` to obtain the parent struct and composes the result.
+
+The baseline branch (`topic/miniserde`) uses the original inline expansion where every child's serializer and deserializer explicitly lists all inherited fields.
+
+### Build time and binary size
+
+| Branch | Build | OS | Time | Size (MB) |
+|---|---|---|---|---|
+| midiserde | Debug | macOS | 1:35 | 137 |
+| miniserde | Debug | macOS | 1:33 | 136 |
+| midiserde | Release | macOS | 2:53 | 9.0 |
+| miniserde | Release | macOS | 2:52 | 9.3 |
+| midiserde | Debug | Windows | 2:45 | 60 |
+| miniserde | Debug | Windows | 2:43 | 61 |
+| midiserde | Release | Windows | 5:02 | 11.2 |
+| miniserde | Release | Windows | 4:55 | 11.5 |
+
+Build times are within noise. The ~200 KB release binary savings (~2%) comes from deduplicating the per-field match arms and field slot definitions across the inheritance hierarchy. But the new `FlattenDeserialize`, `FlattenMap`, `SerializeMapBuilder`, and `accepts_key` implementations added to every type largely offset the removed code, leaving the generated `structs.rs` at roughly the same line count (466K vs 474K).
+
+The hypothesis that removing inherited field expansion would save 10–15% in compile time was wrong. The compiler's bottleneck on a crate this size is not the number of match arms in a `key()` function — those are simple string-comparison patterns that compile efficiently. The cost is in type checking, trait resolution, and code generation for the overall type graph. Reshuffling *what* each type contains does not change *how many* types the compiler must process.
+
+### Runtime performance
+
+Benchmarks were run on the same hardware, same payloads, using Criterion:
+
+| Benchmark | miniserde (ns) | midiserde (ns) | Overhead |
+|---|---|---|---|
+| e1000 serialize | 269 | 355 | +32% |
+| e1000 deserialize | 165 | 206 | +25% |
+| vapp_property_fault serialize | 712 | 804 | +13% |
+| vapp_property_fault deserialize | 1250 | 1275 | +2% |
+| polymorphic e1000 serialize | 258 | 333 | +29% |
+| polymorphic e1000 deserialize | 225 | 276 | +23% |
+| roundtrip e1000 | 463 | 585 | +26% |
+| roundtrip method_fault | 1861 | 1994 | +7% |
+| roundtrip polymorphic e1000 | 524 | 658 | +26% |
+| array of virtual_ethernet_card deserialize | 1714 | 1880 | +10% |
+
+The 15–30% overhead is consistent and directional. The cost comes from dynamic dispatch through the delegation chain: `VirtualE1000` extends `VirtualEthernetCard` extends `VirtualDevice` — three levels. Each serialized field traverses the chain via `Box<dyn ser::Map>` vtable calls. Each deserialized key routes through `accepts_key()` (virtual dispatch) then `key()` (virtual dispatch) at each level. Against miniserde's baseline — a flat `match seq { ... }` with zero indirection — these vtable jumps are proportionally expensive.
+
+Types with deeper hierarchies or more inherited fields show larger overhead (e1000: +32% serialize, most fields inherited). Types with more own fields relative to inherited ones show smaller overhead (vapp_property_fault: +13% serialize).
+
+### Why inline expansion wins for generated code
+
+The flatten traits solve a real problem for *hand-written* code: avoiding manual duplication of parent fields across child structs. The derive macro generates the delegation machinery, and the programmer never sees or maintains the expanded field lists.
+
+For *generated* code the calculus is different. The code generator already has full type knowledge — walking the inheritance chain to emit all fields is trivial and costs nothing at runtime. The inline expansion produces a flat, zero-indirection state machine per type. The compiler processes these efficiently because the patterns are simple and repetitive.
+
+The delegation approach trades that zero-cost abstraction for runtime indirection. Each level in the hierarchy adds a heap allocation (`Box<dyn FlattenMap<T>>` or `Box<dyn ser::Map>`), a vtable, and per-key dispatch overhead. For a framework like miniserde where the baseline operations are already lightweight — string matching and `Option` slot assignment — the relative cost of adding vtable jumps is significant.
+
+### Conclusion
+
+The experiment confirmed that midiserde's flatten traits are well-suited for their intended purpose: hand-authored structs where compositional (de)serialization avoids code duplication and manual field routing. For machine-generated code with full type knowledge, the inline expansion remains the better choice — it produces faster runtime code, and the expected compile-time savings from reducing generated code volume did not materialize at scale.
