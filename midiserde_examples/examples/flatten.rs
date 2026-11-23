@@ -48,7 +48,10 @@ fn main() -> miniserde::Result<()> {
     let value: miniserde::json::Value = json::from_str(json)?;
     let r: UsersResponse = from_value(&value)?;
     println!("  users: {:?}", r.users);
-    println!("  pagination: limit={}, offset={}, total={}", r.pagination.limit, r.pagination.offset, r.pagination.total);
+    println!(
+        "  pagination: limit={}, offset={}, total={}",
+        r.pagination.limit, r.pagination.offset, r.pagination.total
+    );
 
     println!("\n=== Capture unknown fields ===\n");
     let json2 = r#"{"id": "123", "username": "alice", "mascot": "Ferris", "score": 42}"#;
@@ -59,11 +62,15 @@ fn main() -> miniserde::Result<()> {
     println!("  extra keys: {:?}", u.extra.keys().collect::<Vec<_>>());
 
     println!("\n=== Factor out + map (auto key routing) ===\n");
-    let json3 = r#"{"users": ["a", "b"], "limit": 10, "offset": 0, "total": 2, "mascot": "Ferris"}"#;
+    let json3 =
+        r#"{"users": ["a", "b"], "limit": 10, "offset": 0, "total": 2, "mascot": "Ferris"}"#;
     let value3: miniserde::json::Value = json::from_str(json3)?;
     let w: UsersWithExtra = from_value(&value3)?;
     println!("  users: {:?}", w.users);
-    println!("  pagination: limit={}, offset={}, total={}", w.pagination.limit, w.pagination.offset, w.pagination.total);
+    println!(
+        "  pagination: limit={}, offset={}, total={}",
+        w.pagination.limit, w.pagination.offset, w.pagination.total
+    );
     println!("  extra keys: {:?}", w.extra.keys().collect::<Vec<_>>());
 
     println!("\n=== Round-trip ===\n");
@@ -72,6 +79,10 @@ fn main() -> miniserde::Result<()> {
     println!("  UsersResponse round-trip OK: users={:?}", restored.users);
     let back2 = to_value(&w);
     let restored2: UsersWithExtra = from_value(&back2)?;
-    println!("  UsersWithExtra round-trip OK: users={:?}, extra={:?}", restored2.users, restored2.extra.keys().collect::<Vec<_>>());
+    println!(
+        "  UsersWithExtra round-trip OK: users={:?}, extra={:?}",
+        restored2.users,
+        restored2.extra.keys().collect::<Vec<_>>()
+    );
     Ok(())
 }

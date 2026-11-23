@@ -1,0 +1,28 @@
+# cargo-deny configuration. Run: `cargo deny --all-features check`
+
+[graph]
+all-features = true
+
+[advisories]
+ignore = [
+    { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained. midiserde's chrono adapters are deprecated since 0.1.2 in favor of jiff and time, and stay behind the optional `chrono` feature for compatibility. chrono is also a dev-dependency for tests that compare against its serde output." },
+]
+
+[licenses]
+allow = [
+    "Apache-2.0",
+    "MIT",
+    "Unicode-3.0",
+    "Unlicense",
+]
+
+[licenses.private]
+# `midiserde_examples` has `publish = false` and no license field.
+ignore = true
+
+[bans]
+multiple-versions = "warn"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

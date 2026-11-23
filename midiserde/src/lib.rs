@@ -7,11 +7,19 @@
 //!
 //! - **macros** (default: on) — Enables derive macros `Deserialize` and `Serialize`,
 //!   re-exported here for convenience. Use `midiserde = { version = "0.1" }`.
+//! - **base64** — [`with::base64`]: `Vec<u8>` as a standard base64 string.
+//! - **jiff** — [`with::jiff`]: `jiff::Timestamp` and `jiff::SignedDuration`.
+//! - **time** — [`with::time`]: `time::OffsetDateTime` and `time::Duration`.
+//! - **chrono** (deprecated) — `with::{rfc3339, timestamp, time_delta}` for
+//!   chrono types. chrono is unmaintained; use `jiff` or `time` instead.
+//! - **full** — all of the above.
+
+#![cfg_attr(docsrs, feature(doc_cfg))]
 
 // Traits only; macros come from midi-internal to avoid conflict with miniserde's derive macros.
 pub use miniserde::de::Deserialize;
-pub use miniserde::ser::Serialize;
 pub use miniserde::json;
+pub use miniserde::ser::Serialize;
 
 mod value;
 pub use value::{from_value, replay_value_to_visitor, to_value};
@@ -96,38 +104,43 @@ where
 //
 // Maps accept any key, so `accepts_key` always returns true. This lets the derive
 // use the same FlattenMap machinery as struct flatten, simplifying generated code.
+//
+// Each value is deserialized straight into `V` and buffered, so unknown keys are
+// visited once. `build` collects the buffer, so a repeated key keeps its last
+// value, like the maps' own `Deserialize` impls. The buffer never names the map
+// type, so `H` needs no `'static` bound for the boxed builder.
 
-struct HashMapFlattenMap<V> {
-    buffer: std::vec::Vec<(std::string::String, miniserde::json::Value)>,
+struct MapFlattenMap<V> {
+    entries: std::vec::Vec<(std::string::String, V)>,
     current_key: Option<std::string::String>,
-    current_value: Option<miniserde::json::Value>,
-    _marker: std::marker::PhantomData<V>,
+    current_value: Option<V>,
 }
 
-impl<V> HashMapFlattenMap<V> {
+impl<V> MapFlattenMap<V> {
     fn new() -> Self {
         Self {
-            buffer: std::vec::Vec::new(),
+            entries: std::vec::Vec::new(),
             current_key: None,
             current_value: None,
-            _marker: std::marker::PhantomData,
         }
     }
+
+    /// Buffers the previous key's value, once its visitor has filled it.
     fn shift(&mut self) {
         if let (Some(k), Some(v)) = (self.current_key.take(), self.current_value.take()) {
-            self.buffer.push((k, v));
+            self.entries.push((k, v));
         }
     }
 }
 
-impl<V> miniserde::de::Map for HashMapFlattenMap<V>
+impl<V> miniserde::de::Map for MapFlattenMap<V>
 where
     V: miniserde::de::Deserialize,
 {
     fn key(&mut self, k: &str) -> miniserde::Result<&mut dyn miniserde::de::Visitor> {
         self.shift();
-        self.current_key = Some(k.to_string());
-        Ok(miniserde::Deserialize::begin(&mut self.current_value))
+        self.current_key = Some(k.to_owned());
+        Ok(V::begin(&mut self.current_value))
     }
 
     fn finish(&mut self) -> miniserde::Result<()> {
@@ -136,19 +149,18 @@ where
     }
 }
 
-impl<V, H> FlattenMap<std::collections::HashMap<std::string::String, V, H>>
-    for HashMapFlattenMap<V>
+impl<M, V> FlattenMap<M> for MapFlattenMap<V>
 where
-    V: miniserde::de::Deserialize + 'static,
-    H: std::hash::BuildHasher + Default,
+    M: FromIterator<(std::string::String, V)>,
+    V: miniserde::de::Deserialize,
 {
     fn accepts_key(&self, _k: &str) -> bool {
         true
     }
 
-    fn build(&mut self) -> miniserde::Result<std::collections::HashMap<std::string::String, V, H>> {
-        let obj = miniserde::json::Object::from_iter(std::mem::take(&mut self.buffer));
-        from_value(&miniserde::json::Value::Object(obj))
+    fn build(&mut self) -> miniserde::Result<M> {
+        self.shift();
+        Ok(self.entries.drain(..).collect())
     }
 }
 
@@ -159,61 +171,7 @@ where
 {
     fn create_flatten_map(
     ) -> Box<dyn FlattenMap<std::collections::HashMap<std::string::String, V, H>>> {
-        Box::new(HashMapFlattenMap::<V>::new())
-    }
-}
-
-struct BTreeMapFlattenMap<V> {
-    buffer: std::vec::Vec<(std::string::String, miniserde::json::Value)>,
-    current_key: Option<std::string::String>,
-    current_value: Option<miniserde::json::Value>,
-    _marker: std::marker::PhantomData<V>,
-}
-
-impl<V> BTreeMapFlattenMap<V> {
-    fn new() -> Self {
-        Self {
-            buffer: std::vec::Vec::new(),
-            current_key: None,
-            current_value: None,
-            _marker: std::marker::PhantomData,
-        }
-    }
-    fn shift(&mut self) {
-        if let (Some(k), Some(v)) = (self.current_key.take(), self.current_value.take()) {
-            self.buffer.push((k, v));
-        }
-    }
-}
-
-impl<V> miniserde::de::Map for BTreeMapFlattenMap<V>
-where
-    V: miniserde::de::Deserialize,
-{
-    fn key(&mut self, k: &str) -> miniserde::Result<&mut dyn miniserde::de::Visitor> {
-        self.shift();
-        self.current_key = Some(k.to_string());
-        Ok(miniserde::Deserialize::begin(&mut self.current_value))
-    }
-
-    fn finish(&mut self) -> miniserde::Result<()> {
-        self.shift();
-        Ok(())
-    }
-}
-
-impl<V> FlattenMap<std::collections::BTreeMap<std::string::String, V>>
-    for BTreeMapFlattenMap<V>
-where
-    V: miniserde::de::Deserialize + 'static,
-{
-    fn accepts_key(&self, _k: &str) -> bool {
-        true
-    }
-
-    fn build(&mut self) -> miniserde::Result<std::collections::BTreeMap<std::string::String, V>> {
-        let obj = miniserde::json::Object::from_iter(std::mem::take(&mut self.buffer));
-        from_value(&miniserde::json::Value::Object(obj))
+        Box::new(MapFlattenMap::<V>::new())
     }
 }
 
@@ -221,7 +179,8 @@ impl<V> FlattenDeserialize for std::collections::BTreeMap<std::string::String, V
 where
     V: miniserde::de::Deserialize + 'static,
 {
-    fn create_flatten_map() -> Box<dyn FlattenMap<std::collections::BTreeMap<std::string::String, V>>> {
-        Box::new(BTreeMapFlattenMap::<V>::new())
+    fn create_flatten_map(
+    ) -> Box<dyn FlattenMap<std::collections::BTreeMap<std::string::String, V>>> {
+        Box::new(MapFlattenMap::<V>::new())
     }
 }

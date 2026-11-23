@@ -1,11 +1,15 @@
 //! `#[mini(with = "midiserde::with::...")]` — chrono types for dates and durations.
 //!
 //! Requires the `chrono` feature. Supports:
-//! - `rfc3339` — `DateTime<Utc>` ↔ RFC 3339 string (e.g. `"2024-02-21T14:30:00Z"`)
+//! - `rfc3339` — `DateTime<Utc>` ↔ RFC 3339. Chrono writes UTC as `+00:00`
 //! - `timestamp` — `DateTime<Utc>` ↔ Unix timestamp (seconds)
 //! - `time_delta` — `TimeDelta` ↔ `[seconds, nanoseconds]` array
 //!
+//! The chrono adapters are deprecated; see the `jiff` and `time` examples.
+//!
 //! Run with: `cargo run -p midiserde_examples --example chrono`
+
+#![allow(deprecated)]
 
 use chrono::TimeZone;
 use midiserde::{json, Deserialize, Serialize};
@@ -37,7 +41,12 @@ fn main() {
 
     let event: EventRfc3339 = json::from_str(json_rfc3339).unwrap();
     assert_eq!(event.name, "event");
-    assert_eq!(event.created_at, chrono::Utc.with_ymd_and_hms(2024, 2, 21, 14, 30, 0).unwrap());
+    assert_eq!(
+        event.created_at,
+        chrono::Utc
+            .with_ymd_and_hms(2024, 2, 21, 14, 30, 0)
+            .unwrap()
+    );
 
     let out = json::to_string(&event);
     assert!(out.contains("2024-02-21") && out.contains("14:30:00"));

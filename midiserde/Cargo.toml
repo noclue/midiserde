@@ -15,8 +15,10 @@ exclude = ["target/*", "**/*.rs.bk"]
 
 [dependencies]
 miniserde = "0.1"
-base64 = { version = "0.22", optional = true }
+base64 = { version = "0.23", optional = true }
 chrono = { version = "0.4", optional = true }
+jiff = { version = "1", default-features = false, features = ["std"], optional = true }
+time = { version = "0.3", features = ["formatting", "parsing"], optional = true }
 
 [dependencies.midi-internal]
 version = "0.1.1"
@@ -28,15 +30,25 @@ default = ["macros"]
 macros = ["dep:midi-internal"]
 base64 = ["dep:base64"]
 chrono = ["dep:chrono"]
+jiff = ["dep:jiff"]
+time = ["dep:time"]
 # All optional features for testing
-full = ["macros", "base64", "chrono"]
+full = ["macros", "base64", "chrono", "jiff", "time"]
 
 [dev-dependencies]
-chrono = "0.4"
-criterion = "0.5"
+# The `serde` features let the tests compare against each crate's own serde output.
+chrono = { version = "0.4", features = ["serde"] }
+jiff = { version = "1", default-features = false, features = ["std", "serde"] }
+time = { version = "0.3", features = ["formatting", "parsing", "macros", "serde-well-known"] }
+criterion = "0.8"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 trybuild = { version = "1.0", features = ["diff"] }
+
+[package.metadata.docs.rs]
+# Document every adapter, each labelled with the feature that enables it.
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
 
 [[bench]]
 name = "flatten_bench"

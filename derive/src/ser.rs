@@ -10,19 +10,17 @@
 use crate::{attr, bound, fallback};
 use proc_macro2::{Span, TokenStream};
 use quote::{format_ident, quote};
-use syn::{
-    parse_quote, Data, DataStruct, DeriveInput, Error, Fields, FieldsNamed, Result,
-};
+use syn::{parse_quote, Data, DataStruct, DeriveInput, Error, Fields, FieldsNamed, Result};
 
 struct FieldInfo<'a> {
     ident: &'a syn::Ident,
-    #[allow(dead_code)]
+    /// The field's own attributes, for copying lint levels onto generated code.
+    attrs: &'a [syn::Attribute],
     ty: &'a syn::Type,
     json_name: String,
+    rename_explicit: bool,
     with: Option<syn::Path>,
     flatten: bool,
-    #[allow(dead_code)]
-    is_map_type: bool,
     skip_serializing: bool,
     skip_serializing_if: Option<syn::Path>,
 }
@@ -57,7 +55,7 @@ fn generate_normal_next(field_info: &[FieldInfo]) -> TokenStream {
                     #i => {
                         let __val = &self.data.#field_ident;
                         if #path(__val) {
-                            self.state += 1;
+                            // `self.state` already points at the next field.
                             return self.next();
                         }
                         #body
@@ -230,16 +228,16 @@ fn derive_struct(input: &DeriveInput, fields: &FieldsNamed) -> Result<TokenStrea
             let with_path = attrs
                 .with
                 .as_ref()
-                .map(|w| syn::parse_str::<syn::Path>(w))
+                .map(|w| w.parse::<syn::Path>())
                 .transpose()?;
-            let is_map = attr::is_flatten_map_type(&f.ty);
             Ok(FieldInfo {
                 ident: f.ident.as_ref().unwrap(),
+                attrs: &f.attrs,
                 ty: &f.ty,
                 json_name: attrs.rename.unwrap(),
+                rename_explicit: attrs.rename_explicit,
                 with: with_path,
                 flatten: attrs.flatten,
-                is_map_type: is_map,
                 skip_serializing: attrs.skip_serializing,
                 skip_serializing_if: attrs.skip_serializing_if.clone(),
             })
@@ -247,6 +245,34 @@ fn derive_struct(input: &DeriveInput, fields: &FieldsNamed) -> Result<TokenStrea
         .collect::<Result<_>>()?;
 
     let has_flatten = field_info.iter().any(|f| f.flatten);
+
+    // Mistakes that released versions accepted. They warn instead of failing,
+    // so existing builds keep compiling.
+    let mut warnings = attr::duplicate_key_warnings(
+        &input.attrs,
+        field_info
+            .iter()
+            .filter(|f| !f.flatten && !f.skip_serializing)
+            .map(|f| (f.json_name.as_str(), f.ident.span(), f.attrs)),
+    );
+    for f in field_info.iter().filter(|f| f.flatten) {
+        if f.rename_explicit {
+            warnings.push(attr::warning(
+                &input.attrs,
+                f.attrs,
+                f.ident.span(),
+                "#[mini(rename)] is ignored on a #[mini(flatten)] field; apply rename to the inner struct's fields instead. This will be an error in a future release",
+            ));
+        }
+        if f.with.is_some() {
+            warnings.push(attr::warning(
+                &input.attrs,
+                f.attrs,
+                f.ident.span(),
+                "#[mini(with)] is ignored on a #[mini(flatten)] field. This will be an error in a future release",
+            ));
+        }
+    }
 
     let wrapper_generics = bound::with_lifetime_bound(&input.generics, "'__a");
     let (wrapper_impl_generics, wrapper_ty_generics, _) = wrapper_generics.split_for_impl();
@@ -262,43 +288,48 @@ fn derive_struct(input: &DeriveInput, fields: &FieldsNamed) -> Result<TokenStrea
         }
     }
 
-    // `with` wrapper structs
-    let with_wrapper_defs: Vec<TokenStream> = field_info
+    // `with` wrappers. Each borrows the whole struct, like `__Map`, so it can
+    // carry the struct's generics without unused parameters, and calls the
+    // adapter directly so deref coercion of the field still applies.
+    // `validate_skip_field` rejects `with` on skipped fields, and flatten
+    // fields ignore `with` (see the warning above), so they get no wrapper.
+    let with_fields: Vec<&FieldInfo> = field_info
         .iter()
-        .filter(|f| f.with.is_some() && !f.skip_serializing)
+        .filter(|f| f.with.is_some() && !f.flatten)
+        .collect();
+
+    let with_wrapper_defs: Vec<TokenStream> = with_fields
+        .iter()
         .map(|f| {
             let wrapper_name = format_ident!("__With_{}", f.ident);
-            let ty = f.ty;
+            let field = f.ident;
             let with_path = f.with.as_ref().unwrap();
             quote! {
-                struct #wrapper_name<'__w>(pub &'__w #ty);
-                impl<'__w> miniserde::Serialize for #wrapper_name<'__w> {
-                    fn begin(&self) -> miniserde::ser::Fragment {
-                        #with_path::serialize(self.0)
+                struct #wrapper_name #wrapper_impl_generics (&'__a #ident #ty_generics) #where_clause;
+                impl #wrapper_impl_generics miniserde::Serialize for #wrapper_name #wrapper_ty_generics #bounded_where_clause {
+                    fn begin(&self) -> miniserde::ser::Fragment<'_> {
+                        #with_path::serialize(&self.0.#field)
                     }
                 }
             }
         })
         .collect();
 
-    let with_map_fields: Vec<TokenStream> = field_info
+    let with_map_fields: Vec<TokenStream> = with_fields
         .iter()
-        .filter(|f| f.with.is_some() && !f.skip_serializing)
         .map(|f| {
             let wrapper_name = format_ident!("__With_{}", f.ident);
             let field_name = format_ident!("__with_{}", f.ident);
-            quote! { #field_name: #wrapper_name<'__a>, }
+            quote! { #field_name: #wrapper_name #wrapper_ty_generics, }
         })
         .collect();
 
-    let with_map_inits: Vec<TokenStream> = field_info
+    let with_map_inits: Vec<TokenStream> = with_fields
         .iter()
-        .filter(|f| f.with.is_some() && !f.skip_serializing)
         .map(|f| {
             let wrapper_name = format_ident!("__With_{}", f.ident);
             let field_name = format_ident!("__with_{}", f.ident);
-            let ident = f.ident;
-            quote! { #field_name: #wrapper_name(&self.#ident), }
+            quote! { #field_name: #wrapper_name(self), }
         })
         .collect();
 
@@ -309,7 +340,19 @@ fn derive_struct(input: &DeriveInput, fields: &FieldsNamed) -> Result<TokenStrea
         (quote! {}, quote! {}, body)
     };
 
+    let deprecation_check = attr::with_deprecation_check(
+        &input.attrs,
+        // Flatten fields ignore `with`, so the adapter is not referenced.
+        field_info
+            .iter()
+            .filter(|f| !f.flatten)
+            .filter_map(|f| f.with.as_ref().map(|with| (with, f.attrs))),
+    );
+
     Ok(quote! {
+        #deprecation_check
+        #(#warnings)*
+
         #[allow(deprecated, non_upper_case_globals, non_camel_case_types)]
         const _: () = {
             #(#with_wrapper_defs)*

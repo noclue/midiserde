@@ -1,0 +1,23 @@
+error: use of deprecated unit struct `_::midiserde_attribute_warning`: #[mini(rename)] is ignored on a #[mini(flatten)] field; apply rename to the inner struct's fields instead. This will be an error in a future release
+  --> tests/warnings/serialize_flatten.rs:14:9
+   |
+14 |     pub extra: BTreeMap<String, u32>,
+   |         ^^^^^
+   |
+note: the lint level is defined here
+  --> tests/warnings/serialize_flatten.rs:4:9
+   |
+ 4 | #![deny(deprecated)]
+   |         ^^^^^^^^^^
+
+error: use of deprecated unit struct `_::midiserde_attribute_warning`: #[mini(with)] is ignored on a #[mini(flatten)] field. This will be an error in a future release
+  --> tests/warnings/serialize_flatten.rs:20:9
+   |
+20 |     pub extra: BTreeMap<String, u32>,
+   |         ^^^^^
+
+error: use of deprecated unit struct `_::midiserde_attribute_warning`: #[mini(with)] is ignored on a #[mini(flatten)] field. This will be an error in a future release
+  --> tests/warnings/serialize_flatten.rs:26:9
+   |
+26 |     pub extra: BTreeMap<String, u32>,
+   |         ^^^^^

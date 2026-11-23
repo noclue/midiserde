@@ -56,7 +56,10 @@ fn main() -> miniserde::Result<()> {
     let json_in = r#"{"status": "ok"}"#;
     let value: miniserde::json::Value = json::from_str(json_in)?;
     let parsed: ApiResponse = from_value(&value)?;
-    println!("  Deserialized (version absent → Default 0): status={}, version={}", parsed.status, parsed.version);
+    println!(
+        "  Deserialized (version absent → Default 0): status={}, version={}",
+        parsed.status, parsed.version
+    );
 
     println!("\n=== skip ===\n");
     let user = User {
@@ -70,7 +73,10 @@ fn main() -> miniserde::Result<()> {
     let json_in = r#"{"username": "bob"}"#;
     let value: miniserde::json::Value = json::from_str(json_in)?;
     let parsed: User = from_value(&value)?;
-    println!("  Deserialized (internal_id always Default 0): username={}, internal_id={}", parsed.username, parsed.internal_id);
+    println!(
+        "  Deserialized (internal_id always Default 0): username={}, internal_id={}",
+        parsed.username, parsed.internal_id
+    );
 
     Ok(())
 }

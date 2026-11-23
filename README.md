@@ -27,7 +27,7 @@ midiserde = "0.1"
 
 The `macros` feature is enabled by default, providing `Deserialize` and `Serialize` derive macros.
 
-For runnable examples, run `cargo run -p midiserde_examples --example <name>` with: `rename`, `defaults`, `flatten`, `skip`, `skip_serializing_if`, `custom_with`, `base64`, `chrono`, `two_stage`.
+For runnable examples, run `cargo run -p midiserde_examples --example <name>` with: `rename`, `defaults`, `flatten`, `skip`, `skip_serializing_if`, `custom_with`, `base64`, `chrono`, `jiff`, `time`, `two_stage`.
 
 ## Usage
 
@@ -119,20 +119,38 @@ Ready-made adapters for common types. Enable via features:
 | Module | Feature | Type | JSON representation |
 |--------|---------|------|----------------------|
 | `midiserde::with::base64` | `base64` | `Vec<u8>` | Base64 string |
-| `midiserde::with::rfc3339` | `chrono` | `chrono::DateTime<Utc>` | RFC 3339 string, e.g. `"2024-02-21T14:30:00Z"` |
-| `midiserde::with::timestamp` | `chrono` | `chrono::DateTime<Utc>` | Unix timestamp (seconds) |
-| `midiserde::with::time_delta` | `chrono` | `chrono::TimeDelta` | `[seconds, nanoseconds]` array (chrono-compatible) |
+| `midiserde::with::jiff::rfc3339` | `jiff` | `jiff::Timestamp` | String from jiff's `Display`, in UTC: `"2024-02-21T14:30:00.5Z"` |
+| `midiserde::with::jiff::timestamp` | `jiff` | `jiff::Timestamp` | Unix seconds, truncated toward zero |
+| `midiserde::with::jiff::signed_duration` | `jiff` | `jiff::SignedDuration` | ISO 8601 duration: `"PT30S"`, `"-PT1.5S"` |
+| `midiserde::with::time::rfc3339` | `time` | `time::OffsetDateTime` | RFC 3339, offset kept: `"2024-02-21T09:30:00-05:00"` |
+| `midiserde::with::time::timestamp` | `time` | `time::OffsetDateTime` | Unix seconds, rounded down |
+| `midiserde::with::time::duration` | `time` | `time::Duration` | `[seconds, nanoseconds]`, same sign: −1.5s is `[-1, -500000000]` |
+| `midiserde::with::rfc3339` | `chrono` (deprecated) | `chrono::DateTime<Utc>` | RFC 3339, UTC written as `+00:00` |
+| `midiserde::with::timestamp` | `chrono` (deprecated) | `chrono::DateTime<Utc>` | Unix seconds, rounded down |
+| `midiserde::with::time_delta` | `chrono` (deprecated) | `chrono::TimeDelta` | `[seconds, nanoseconds]`: −1.5s is written `[-1, -500000000]`; chrono's `[-2, 500000000]` is also read |
+
+The jiff and `time` adapters write the same JSON as each crate's own serde support (`Timestamp` / `SignedDuration`'s serde impls, `jiff::fmt::serde::timestamp::second`, `time::serde::rfc3339`, `time::serde::timestamp`, and `time::Duration`'s serde impl), and parse with that crate's own parsers. JSON written by a serde-based service reads back unchanged, and the reverse.
+
+The crates' formats differ from each other, so switching crates can change the JSON:
+
+- **Instants as strings:** jiff converts to UTC and is lenient on input (it also accepts a space separator, omitted seconds, and `[time-zone]` annotations). `time` keeps the offset and requires full RFC 3339 (seconds and an offset), though it also accepts a space separator. Values RFC 3339 cannot express, such as years outside `0000..=9999`, are written in `time`'s ISO 8601 form instead of failing; see the `with::time::rfc3339` docs.
+- **Unix seconds before 1970:** jiff truncates (−1.5s is `-1`); `time` and chrono round down (`-2`).
+- **Durations:** jiff writes an ISO 8601 string, `time` a `[seconds, nanoseconds]` array.
+
+The chrono adapters are deprecated since 0.1.2, because chrono is unmaintained ([RUSTSEC-2026-0543](https://rustsec.org/advisories/RUSTSEC-2026-0543.html)). They keep the JSON format of earlier releases but get no new features, and naming one by its full `midiserde::with::...` path in `#[mini(with = ...)]` raises a deprecation warning. To keep one field on chrono while you migrate, put `#[allow(deprecated)]` on that field (or on the struct or module). Use `allow`, not `expect`: the warning comes from code the derive generates, so an `expect` on the field is reported as unfulfilled.
 
 ```toml
 [dependencies]
-midiserde = { version = "0.1", features = ["base64", "chrono"] }
+midiserde = { version = "0.1", features = ["base64", "jiff", "time"] }
 ```
 
 ```rust
 #[derive(Deserialize, Serialize)]
 struct Event {
-    #[mini(with = "midiserde::with::rfc3339")]
-    created_at: chrono::DateTime<chrono::Utc>,
+    #[mini(with = "midiserde::with::jiff::rfc3339")]
+    created_at: jiff::Timestamp,          // JSON: "2024-02-21T14:30:00Z"
+    #[mini(with = "midiserde::with::time::timestamp")]
+    updated_at: time::OffsetDateTime,     // JSON: 1708525800
 }
 
 #[derive(Deserialize, Serialize)]
@@ -143,8 +161,10 @@ struct Payload {
 
 #[derive(Deserialize, Serialize)]
 struct Config {
-    #[mini(with = "midiserde::with::time_delta")]
-    timeout: chrono::TimeDelta,  // JSON: [30, 0] for 30 seconds
+    #[mini(with = "midiserde::with::jiff::signed_duration")]
+    retry_after: jiff::SignedDuration,    // JSON: "PT30S"
+    #[mini(with = "midiserde::with::time::duration")]
+    timeout: time::Duration,              // JSON: [30, 0]
 }
 ```
 
@@ -154,7 +174,9 @@ struct Config {
 |---------|---------|-------------|
 | `macros` | yes | Enable `Deserialize` and `Serialize` derive macros |
 | `base64` | - | `midiserde::with::base64` for `Vec<u8>` |
-| `chrono` | - | `rfc3339`, `timestamp`, `time_delta` for chrono types |
+| `jiff` | - | `with::jiff::{rfc3339, timestamp, signed_duration}`. Requires Rust 1.85. Time zone data is not included. |
+| `time` | - | `with::time::{rfc3339, timestamp, duration}`. Requires Rust 1.88. |
+| `chrono` | - | Deprecated. `rfc3339`, `timestamp`, `time_delta` for chrono types |
 | `full` | - | All optional features (handy for tests) |
 
 ## License

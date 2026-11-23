@@ -1,5 +1,34 @@
 # Changelog
 
+## Unreleased
+
+### Improvements
+
+- **`jiff` feature**: `midiserde::with::jiff::{rfc3339, timestamp, signed_duration}` adapt `jiff::Timestamp` and `jiff::SignedDuration`. They write the same JSON as jiff's own serde support and parse with jiff's parsers: a `Display` timestamp string in UTC, Unix seconds truncated toward zero, and an ISO 8601 duration string (`"PT1.5S"`). The feature requires Rust 1.85 and does not bundle time zone data.
+- **`time` feature**: `midiserde::with::time::{rfc3339, timestamp, duration}` adapt `time::OffsetDateTime` and `time::Duration`. They write the same JSON as `time::serde::rfc3339`, `time::serde::timestamp`, and `Duration`'s serde impl: RFC 3339 with the offset kept, Unix seconds rounded down, and a `[seconds, nanoseconds]` array with matching signs. Values RFC 3339 cannot express are written in `time`'s ISO 8601 form instead of failing, and read back. The feature requires Rust 1.88.
+- **`time_delta` reads its own negative output**: `time_delta` writes −1.5 seconds as `[-1, -500000000]`, which it used to reject. It now reads that form as well as chrono's `[-2, 500000000]`. What it writes is unchanged.
+- **`timestamp` rejects integers above `i64::MAX`**: they used to wrap to negative timestamps.
+- **docs.rs shows every adapter**: the crate is documented with all features enabled, and each `with` module is labelled with the feature it needs. Before, only the default `macros` feature was documented.
+- **Warnings for attribute mistakes**: two fields with the same JSON key, and `rename` or `with` on a flatten field in a Serialize-only derive (both are ignored), now raise a compile-time warning. They compiled silently before. `#[allow(deprecated)]` on the field, the struct, or a module silences them. Keys inside a flattened struct are not checked. They will be errors in a future release. The warnings use the `deprecated` lint, which is how a derive can warn on stable Rust.
+- **Flattened maps deserialize each value once**: a `HashMap`/`BTreeMap` flatten field reads values straight into the map's value type instead of buffering them as `json::Value` and replaying them. A repeated key still keeps its last value, but every occurrence must now have the right type: `{"a":"x","a":1}` into a flattened `BTreeMap<String, u32>` is an error, as it is when deserializing that map directly. It used to succeed.
+
+### Fixes
+
+- **`skip_serializing_if` no longer drops the next field**: when a field was skipped, the field after it was left out too, so `{a: None, b: 1, c: 2}` was written as `{"c":2}` and could not be read back. Structs with `#[mini(flatten)]` were not affected.
+- **Generic structs derive `Deserialize`**: `#[derive(Deserialize)] struct Wrap<T> { v: T }` failed with E0310. Only the flatten support impl needs `T: 'static` now; the `Deserialize` impl keeps its usual bounds.
+- **`from_value` reads non-negative signed numbers into unsigned types**: `to_value` stores signed integers as `Number::I64` even when they are non-negative, and replaying those always called `Visitor::negative`, so `from_value::<u32>(&to_value(&5i32))` failed. `to_value`'s output is unchanged. Two related changes: replaying a non-negative `I64` into `Value` or `Number` now gives `Number::U64`, which is what parsing the same JSON text gives (the JSON text is unchanged); and an `I64` too large for a smaller signed type, such as `5000000000` into `i32`, is now an error instead of being truncated, as it already was when parsing JSON.
+- **`with` works on generic fields**: `#[mini(with = "...")]` on a field whose type uses a type parameter failed with "cannot find type `T`" in the Serialize derive.
+
+### Deprecations
+
+- **chrono adapters**: `midiserde::with::{rfc3339, timestamp, time_delta}` are deprecated in favor of the `jiff` and `time` adapters, because chrono is unmaintained ([RUSTSEC-2026-0543](https://rustsec.org/advisories/RUSTSEC-2026-0543.html)). Their JSON format is unchanged. Naming one by its full path in `#[mini(with = "midiserde::with::...")]` now raises a deprecation warning at the attribute; the derive used to hide deprecation of `with` modules. `#[allow(deprecated)]` on the field, the struct, or an enclosing module silences it. Other paths are not checked. A `use` alias (`use midiserde::with::rfc3339;` then `with = "rfc3339"`) warns at the `use` instead. A renamed dependency (`with = "midi::with::rfc3339"`) does not warn at all.
+
+### Dependencies
+
+- **`base64` 0.23**: The optional `base64` dependency is now 0.23 (was 0.22). `midiserde::with::base64` still encodes `Vec<u8>` with the standard alphabet and padding, so existing JSON is unchanged. The `base64` feature now requires Rust 1.71 (was 1.48).
+- **`syn` 3**: The derive crate (`midi-internal`) now depends on `syn` 3. `#[mini(...)]` attribute syntax is unchanged. `syn` 3 requires Rust 1.71, the same floor as `syn` 2.0.119.
+- **Criterion 0.8**: Benchmarks now use Criterion 0.8 and `std::hint::black_box`. This dependency is dev-only.
+
 ## 0.1.1
 
 ### Breaking changes
@@ -13,5 +42,3 @@
 - **Multiple struct flattens**: Any number of `#[mini(flatten)]` struct fields are supported in a single parent, with no ordering constraints and no field-list annotations.
 - **New public traits**: `FlattenMap<T>`, `FlattenDeserialize`, and `SerializeMapBuilder` are generated for every derived struct, enabling efficient programmatic flatten composition.
 - **Compile-time validation**: At most one map (HashMap/BTreeMap) flatten field is allowed per struct; a clear error is emitted otherwise.
-
-## Unreleased

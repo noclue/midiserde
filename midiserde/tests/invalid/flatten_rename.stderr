@@ -3,3 +3,11 @@ error: #[mini(rename)] cannot be used with #[mini(flatten)]; apply rename to the
    |
 11 |     inner: Inner,
    |            ^^^^^
+
+warning: use of deprecated unit struct `_::midiserde_attribute_warning`: #[mini(rename)] is ignored on a #[mini(flatten)] field; apply rename to the inner struct's fields instead. This will be an error in a future release
+  --> tests/invalid/flatten_rename.rs:11:5
+   |
+11 |     inner: Inner,
+   |     ^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default

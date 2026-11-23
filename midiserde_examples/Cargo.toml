@@ -5,6 +5,8 @@ edition = "2021"
 publish = false
 
 [dependencies]
-midiserde = { path = "../midiserde", features = ["macros", "base64", "chrono"] }
+midiserde = { path = "../midiserde", features = ["macros", "base64", "chrono", "jiff", "time"] }
 miniserde = "0.1"
 chrono = "0.4"
+jiff = { version = "1", default-features = false, features = ["std"] }
+time = { version = "0.3", features = ["formatting", "parsing"] }

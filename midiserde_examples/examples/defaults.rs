@@ -35,5 +35,8 @@ fn main() {
     assert_eq!(config_full.retries, 3);
     assert_eq!(config_full.timeout_ms, 1000);
 
-    println!("Defaults OK: partial → {:?}, full → {:?}", config_partial, config_full);
+    println!(
+        "Defaults OK: partial → {:?}, full → {:?}",
+        config_partial, config_full
+    );
 }

@@ -52,7 +52,13 @@ pub fn replay_value_to_visitor(value: &Value, visitor: &mut dyn Visitor) -> Resu
         Value::String(s) => visitor.string(s),
         Value::Number(n) => match n {
             Number::U64(n) => visitor.nonnegative(*n),
-            Number::I64(n) => visitor.negative(*n),
+            // The JSON parser only produces `I64` for negative numbers, but
+            // `to_value` and hand-built values can hold a non-negative `I64`.
+            // Unsigned visitors accept only `nonnegative`, so route by sign.
+            Number::I64(n) => match u64::try_from(*n) {
+                Ok(n) => visitor.nonnegative(n),
+                Err(_) => visitor.negative(*n),
+            },
             Number::F64(n) => visitor.float(*n),
         },
         Value::Array(arr) => {
@@ -124,25 +130,12 @@ pub fn to_value<T: Serialize>(value: &T) -> Value {
     fragment_to_value(value.begin())
 }
 
-/// Convert a `miniserde::ser::Fragment` to a `miniserde::json::Value`.
+/// Convert a `miniserde::ser::Fragment` to a `miniserde::json::Value`,
+/// recursing into sequences and maps.
 ///
-/// This is the miniserde equivalent of `serde_json::to_value`.
-///
-/// # Example
-///
-/// ```
-/// use midiserde::{json, Serialize, to_value};
-/// 
-/// #[derive(Serialize)]
-/// struct Config {
-///     name: String,
-///     port: u16,
-/// }
-/// 
-/// let config = Config { name: "api".into(), port: 8080 };
-/// let value = to_value(&config);
-/// assert_eq!(json::to_string(&value), r#"{"name":"api","port":8080}"#);
-/// ```
+/// Numbers keep the variant the fragment used: a signed integer is stored as
+/// `Number::I64` even when it is non-negative. `replay_value_to_visitor`
+/// routes those by sign, so they deserialize into unsigned types too.
 fn fragment_to_value(fragment: Fragment<'_>) -> Value {
     match fragment {
         Fragment::Null => Value::Null,

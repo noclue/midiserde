@@ -1,6 +1,7 @@
-use criterion::{black_box, criterion_group, criterion_main, Criterion};
+use criterion::{criterion_group, criterion_main, Criterion};
 use midiserde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::hint::black_box;
 
 // --- Types ---
 
@@ -37,11 +38,9 @@ struct FlattenCombo {
 
 // --- JSON payloads ---
 
-const JSON_SMALL: &str =
-    r#"{"users":["alice","bob"],"limit":10,"offset":0,"total":42}"#;
+const JSON_SMALL: &str = r#"{"users":["alice","bob"],"limit":10,"offset":0,"total":42}"#;
 
-const JSON_MEDIUM: &str =
-    r#"{"users":["alice","bob","charlie","dave","eve","frank","grace","heidi","ivan","judy"],"limit":25,"offset":50,"total":1000}"#;
+const JSON_MEDIUM: &str = r#"{"users":["alice","bob","charlie","dave","eve","frank","grace","heidi","ivan","judy"],"limit":25,"offset":50,"total":1000}"#;
 
 const JSON_COMBO: &str =
     r#"{"users":["alice","bob"],"limit":10,"offset":0,"total":42,"mascot":"Ferris","score":99}"#;

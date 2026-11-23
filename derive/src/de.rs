@@ -35,19 +35,19 @@ fn default_fill_expr(
 
 struct FieldInfo<'a> {
     ident: &'a syn::Ident,
+    /// The field's own attributes, for copying lint levels onto generated code.
+    attrs: &'a [syn::Attribute],
     ty: &'a syn::Type,
     json_name: String,
-    rename_explicit: bool,
     default: Option<DefaultKind>,
     with: Option<syn::Path>,
     flatten: bool,
-    #[allow(dead_code)]
-    flatten_fields: Option<Vec<String>>,
     is_map_type: bool,
-    skip_serializing: bool,
     skip_deserializing: bool,
 }
 
+/// At most one flattened map. Per-field flatten rules are checked in
+/// `attr::validate_flatten_field` while the fields are parsed.
 fn validate_flattened(field_info: &[FieldInfo]) -> Result<()> {
     let flattened: Vec<_> = field_info.iter().filter(|f| f.flatten).collect();
     let map_count = flattened.iter().filter(|f| f.is_map_type).count();
@@ -57,25 +57,6 @@ fn validate_flattened(field_info: &[FieldInfo]) -> Result<()> {
             second.ty.span(),
             "at most one #[mini(flatten)] map (HashMap/BTreeMap) field is supported",
         ));
-    }
-    for f in &flattened {
-        let fake_attrs = attr::FieldAttrs {
-            rename: Some(f.json_name.clone()),
-            rename_explicit: f.rename_explicit,
-            default: f.default.clone(),
-            with: if f.with.is_some() {
-                Some(String::new())
-            } else {
-                None
-            },
-            flatten: true,
-            flatten_fields: f.flatten_fields.clone(),
-            skip_serializing: f.skip_serializing,
-            skip_deserializing: f.skip_deserializing,
-            skip_serializing_if: None,
-        };
-        // Pass is_last=true so the old field-list requirement is never triggered
-        attr::validate_flatten_field(&fake_attrs, f.ty, f.ty.span(), true)?;
     }
     Ok(())
 }
@@ -91,6 +72,7 @@ fn generate_keymap_code(
     ty_generics: &syn::TypeGenerics,
     where_clause: Option<&syn::WhereClause>,
     bounded_where_clause: &syn::WhereClause,
+    static_where_clause: &syn::WhereClause,
 ) -> TokenStream {
     // --- struct __KeyMap fields ---
     let keymap_direct_fields: Vec<TokenStream> = direct_fields
@@ -183,19 +165,7 @@ fn generate_keymap_code(
     };
 
     // --- finish() ---
-    let finish_validations: Vec<TokenStream> = direct_fields
-        .iter()
-        .filter(|f| !f.skip_deserializing && f.default.is_none())
-        .map(|f| {
-            let name = f.ident;
-            quote! {
-                if self.#name.is_none() {
-                    return ::core::result::Result::Err(miniserde::Error);
-                }
-            }
-        })
-        .collect();
-
+    // Missing required fields are reported by `__create_instance`.
     let finish_flatten: Vec<TokenStream> = all_flatten_fields
         .iter()
         .map(|f| {
@@ -292,7 +262,6 @@ fn generate_keymap_code(
             }
 
             fn finish(&mut self) -> miniserde::Result<()> {
-                #(#finish_validations)*
                 #(#finish_flatten)*
                 ::core::result::Result::Ok(())
             }
@@ -308,7 +277,9 @@ fn generate_keymap_code(
             }
         }
 
-        impl #impl_generics midiserde::FlattenDeserialize for #ident #ty_generics #bounded_where_clause {
+        // `Box<dyn FlattenMap<Self>>` is `'static`, so only this impl needs
+        // every generic parameter to be `'static`.
+        impl #impl_generics midiserde::FlattenDeserialize for #ident #ty_generics #static_where_clause {
             fn create_flatten_map() -> ::std::boxed::Box<dyn midiserde::FlattenMap<Self>> {
                 ::std::boxed::Box::new(__KeyMap::__new())
             }
@@ -350,29 +321,37 @@ pub fn derive_struct(input: &DeriveInput, fields: &FieldsNamed) -> Result<TokenS
         .iter()
         .map(|f| {
             let attrs = attr::name_of_field(f)?;
+            attr::validate_flatten_field(&attrs, f.ty.span())?;
             let with_path = attrs
                 .with
                 .as_ref()
-                .map(|w| syn::parse_str::<syn::Path>(w))
+                .map(|w| w.parse::<syn::Path>())
                 .transpose()?;
             let is_map = attr::is_flatten_map_type(&f.ty);
             Ok(FieldInfo {
                 ident: f.ident.as_ref().unwrap(),
+                attrs: &f.attrs,
                 ty: &f.ty,
                 json_name: attrs.rename.unwrap(),
-                rename_explicit: attrs.rename_explicit,
                 default: attrs.default,
                 with: with_path,
                 flatten: attrs.flatten,
-                flatten_fields: attrs.flatten_fields.clone(),
                 is_map_type: is_map,
-                skip_serializing: attrs.skip_serializing,
                 skip_deserializing: attrs.skip_deserializing,
             })
         })
         .collect::<Result<_>>()?;
 
     validate_flattened(&field_info)?;
+
+    // Released versions accepted this, so it warns instead of failing.
+    let warnings = attr::duplicate_key_warnings(
+        &input.attrs,
+        field_info
+            .iter()
+            .filter(|f| !f.flatten && !f.skip_deserializing)
+            .map(|f| (f.json_name.as_str(), f.ident.span(), f.attrs)),
+    );
 
     let direct_fields: Vec<_> = field_info.iter().filter(|f| !f.flatten).collect();
     let struct_flatten_fields: Vec<_> = field_info
@@ -413,9 +392,20 @@ pub fn derive_struct(input: &DeriveInput, fields: &FieldsNamed) -> Result<TokenS
         &ty_generics,
         where_clause,
         &bounded_where_clause,
+        &bound::with_static_bounds(&input.generics, &bounded_where_clause),
+    );
+
+    let deprecation_check = attr::with_deprecation_check(
+        &input.attrs,
+        field_info
+            .iter()
+            .filter_map(|f| f.with.as_ref().map(|with| (with, f.attrs))),
     );
 
     Ok(quote! {
+        #deprecation_check
+        #(#warnings)*
+
         #[allow(deprecated, non_upper_case_globals)]
         const _: () = {
             #keymap_code

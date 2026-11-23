@@ -557,7 +557,7 @@ While flatten was the most technically challenging feature, midiserde provides a
 
 **`#[mini(default)]` / `#[mini(default = "path")]`** — Missing-field handling. The plain form uses `Default::default()`, the path form calls a custom function `fn() -> T`. This avoids serde's requirement for the entire struct to be `Default`.
 
-**`#[mini(with = "module")]`** — Custom serialization/deserialization. The module provides `begin(out: &mut Option<T>) -> &mut dyn Visitor` and `serialize(value: &T) -> Fragment`. Midiserde ships adapters for `base64` (`Vec<u8>` as base64 strings), `rfc3339` and `timestamp` (chrono `DateTime<Utc>`), and `time_delta` (chrono `TimeDelta` as `[seconds, nanoseconds]` arrays).
+**`#[mini(with = "module")]`** — Custom serialization/deserialization. The module provides `begin(out: &mut Option<T>) -> &mut dyn Visitor` and `serialize(value: &T) -> Fragment`. Midiserde ships adapters for `base64` (`Vec<u8>` as base64 strings) and for the jiff (`with::jiff::{rfc3339, timestamp, signed_duration}`) and `time` (`with::time::{rfc3339, timestamp, duration}`) datetime crates. Each writes the same JSON as that crate's own serde support, so data moves between serde and midiserde services unchanged. The older chrono adapters (`rfc3339`, `timestamp`, `time_delta`) are deprecated but keep their format.
 
 **`#[mini(skip)]`, `#[mini(skip_serializing)]`, `#[mini(skip_deserializing)]`** — Field visibility control, matching serde's behavior.
 

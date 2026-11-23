@@ -1,13 +1,29 @@
 //! `chrono::TimeDelta` ↔ `[seconds, nanoseconds]` JSON array.
 //!
-//! Matches [chrono's serde format](https://docs.rs/chrono/latest/src/chrono/time_delta.rs.html#673-677):
-//! a 2-element array of `[secs: i64, nanos: i32]`.
-//!
 //! Requires the `chrono` feature.
+//!
+//! **Deprecated since 0.1.2.** chrono is unmaintained
+//! ([RUSTSEC-2026-0543](https://rustsec.org/advisories/RUSTSEC-2026-0543.html)).
+//! The chrono adapters keep their released JSON format but receive no new
+//! features. Use [`with::jiff`](crate::with) or [`with::time`](crate::with)
+//! for new code.
+//!
+//! Serialization writes [`TimeDelta::num_seconds`] and
+//! [`TimeDelta::subsec_nanos`], which share the duration's sign: −1.5 seconds
+//! is `[-1, -500000000]`.
+//!
+//! Deserialization accepts two forms:
+//!
+//! - chrono's serde form, with nanoseconds in `0..=999_999_999` and seconds
+//!   rounded down: −1.5 seconds is `[-2, 500000000]`;
+//! - the form this module writes, with negative nanoseconds and seconds `<= 0`.
+//!
+//! Mixed signs (`[1, -500000000]`) are rejected.
 //!
 //! # Usage
 //!
 //! ```rust
+//! # #![allow(deprecated)]
 //! use midiserde::{Deserialize, Serialize};
 //!
 //! #[derive(Deserialize, Serialize)]
@@ -20,84 +36,31 @@
 //! JSON: `{"timeout": [30, 0]}` for 30 seconds
 
 use chrono::TimeDelta;
-use miniserde::de::{Deserialize, Seq, Visitor};
-use miniserde::ser::{Fragment, Seq as SerSeq};
+use miniserde::de::Visitor;
+use miniserde::ser::Fragment;
+
+use super::wire::{self, FromSecsNanos, PairTag, Place};
 
 /// Deserialization: parses `[secs, nanos]` array into `TimeDelta`.
 pub fn begin(out: &mut Option<TimeDelta>) -> &mut dyn Visitor {
-    Place::new(out)
+    Place::<TimeDelta, PairTag>::new(out)
 }
 
 /// Serialization: outputs `TimeDelta` as `[secs, nanos]` array.
 pub fn serialize(value: &TimeDelta) -> Fragment<'_> {
-    let secs = value.num_seconds();
-    let nanos = value.subsec_nanos();
-    Fragment::Seq(Box::new(TimeDeltaSeq {
-        values: vec![secs, nanos as i64],
-        index: 0,
-    }))
+    wire::secs_nanos(value.num_seconds(), value.subsec_nanos())
 }
 
-struct TimeDeltaSeq {
-    values: Vec<i64>,
-    index: usize,
-}
-
-impl SerSeq for TimeDeltaSeq {
-    fn next(&mut self) -> Option<&dyn miniserde::Serialize> {
-        let i = self.index;
-        self.index += 1;
-        self.values.get(i).map(|v| v as &dyn miniserde::Serialize)
-    }
-}
-
-#[repr(C)]
-struct Place {
-    out: Option<TimeDelta>,
-}
-
-impl Place {
-    fn new(out: &mut Option<TimeDelta>) -> &mut Self {
-        unsafe { &mut *std::ptr::addr_of_mut!(*out).cast::<Place>() }
-    }
-}
-
-impl Visitor for Place {
-    fn seq(&mut self) -> miniserde::Result<Box<dyn Seq + '_>> {
-        Ok(Box::new(TimeDeltaSeqVisitor {
-            out: &mut self.out,
-            elements: [None, None],
-            index: 0,
-        }))
-    }
-}
-
-struct TimeDeltaSeqVisitor<'a> {
-    out: &'a mut Option<TimeDelta>,
-    elements: [Option<i64>; 2],
-    index: usize,
-}
-
-impl Seq for TimeDeltaSeqVisitor<'_> {
-    fn element(&mut self) -> miniserde::Result<&mut dyn Visitor> {
-        if self.index >= 2 {
-            return Err(miniserde::Error);
+impl FromSecsNanos for TimeDelta {
+    fn from_secs_nanos(secs: i64, nanos: i32) -> miniserde::Result<Self> {
+        match nanos {
+            // chrono's own representation.
+            0..=999_999_999 => TimeDelta::new(secs, nanos as u32).ok_or(miniserde::Error),
+            // What `serialize` writes for a negative duration with a fraction.
+            -999_999_999..=-1 if secs <= 0 => TimeDelta::new(secs, 0)
+                .and_then(|whole| whole.checked_add(&TimeDelta::nanoseconds(i64::from(nanos))))
+                .ok_or(miniserde::Error),
+            _ => Err(miniserde::Error),
         }
-        let slot = &mut self.elements[self.index];
-        self.index += 1;
-        Ok(Deserialize::begin(slot))
-    }
-
-    fn finish(&mut self) -> miniserde::Result<()> {
-        let secs = self.elements[0].ok_or(miniserde::Error)?;
-        let nanos = self.elements[1].ok_or(miniserde::Error)?;
-        // Chrono expects nanos in 0..1_000_000_000
-        if nanos < 0 || nanos >= 1_000_000_000 {
-            return Err(miniserde::Error);
-        }
-        *self.out = Some(
-            TimeDelta::new(secs, nanos as u32).ok_or(miniserde::Error)?,
-        );
-        Ok(())
     }
 }

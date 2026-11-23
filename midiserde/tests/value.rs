@@ -4,9 +4,9 @@
 
 mod common;
 
-use common::{Basic, WithDefaults};
 #[cfg(feature = "base64")]
 use common::WithBase64;
+use common::{Basic, WithDefaults};
 use midiserde::{from_value, json, to_value};
 
 #[test]
@@ -92,4 +92,74 @@ fn from_value_invalid_base64() {
     let value: miniserde::json::Value = json::from_str(json_str).unwrap();
     let result: Result<WithBase64, _> = from_value(&value);
     assert!(result.is_err());
+}
+
+#[test]
+fn signed_values_deserialize_into_unsigned_types() {
+    use miniserde::json::{Number, Value};
+
+    // `to_value` stores every signed integer as `I64`, even when non-negative.
+    let v = to_value(&5i32);
+    assert!(matches!(v, Value::Number(Number::I64(5))));
+    assert_eq!(from_value::<u32>(&v).unwrap(), 5);
+    assert_eq!(from_value::<u8>(&Value::Number(Number::I64(0))).unwrap(), 0);
+    assert_eq!(from_value::<i64>(&v).unwrap(), 5);
+
+    // Negative values still reach `negative`.
+    let v = to_value(&-5i32);
+    assert_eq!(from_value::<i32>(&v).unwrap(), -5);
+    assert!(from_value::<u32>(&v).is_err());
+    assert_eq!(
+        from_value::<i64>(&Value::Number(Number::I64(i64::MIN))).unwrap(),
+        i64::MIN
+    );
+}
+
+#[test]
+fn signed_fields_move_into_unsigned_fields() {
+    #[derive(midiserde::Serialize)]
+    struct Signed {
+        port: i32,
+    }
+    #[derive(Debug, PartialEq, midiserde::Deserialize)]
+    struct Unsigned {
+        port: u16,
+    }
+    let v = to_value(&Signed { port: 8080 });
+    assert_eq!(from_value::<Unsigned>(&v).unwrap(), Unsigned { port: 8080 });
+}
+
+#[test]
+fn non_negative_i64_replays_like_parsed_json() {
+    use miniserde::json::{Number, Value};
+
+    // Replaying into `Value` gives what parsing the JSON text gives: the
+    // parser stores non-negative integers as `U64`.
+    let five = Value::Number(Number::I64(5));
+    let parsed: Value = json::from_str("5").unwrap();
+    assert!(matches!(parsed, Value::Number(Number::U64(5))));
+    assert!(matches!(
+        from_value::<Value>(&five).unwrap(),
+        Value::Number(Number::U64(5))
+    ));
+    assert!(matches!(
+        from_value::<Number>(&five).unwrap(),
+        Number::U64(5)
+    ));
+    assert_eq!(
+        json::to_string(&from_value::<Value>(&five).unwrap()),
+        json::to_string(&five)
+    );
+}
+
+#[test]
+fn out_of_range_signed_values_are_rejected() {
+    use miniserde::json::{Number, Value};
+
+    // Like the JSON parser, an `I64` too large for the target is an error.
+    // It used to be truncated.
+    let big = Value::Number(Number::I64(5_000_000_000));
+    assert!(from_value::<i32>(&big).is_err());
+    assert!(json::from_str::<i32>("5000000000").is_err());
+    assert_eq!(from_value::<i64>(&big).unwrap(), 5_000_000_000);
 }

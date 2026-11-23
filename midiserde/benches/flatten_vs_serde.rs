@@ -1,4 +1,5 @@
-use criterion::{black_box, criterion_group, criterion_main, Criterion};
+use criterion::{criterion_group, criterion_main, Criterion};
+use std::hint::black_box;
 
 // ---------------------------------------------------------------------------
 // Equivalent types for serde and midiserde
@@ -80,11 +81,9 @@ mod midi_types {
 // JSON payloads
 // ---------------------------------------------------------------------------
 
-const JSON_SMALL: &str =
-    r#"{"users":["alice","bob"],"limit":10,"offset":0,"total":42}"#;
+const JSON_SMALL: &str = r#"{"users":["alice","bob"],"limit":10,"offset":0,"total":42}"#;
 
-const JSON_MEDIUM: &str =
-    r#"{"users":["alice","bob","charlie","dave","eve","frank","grace","heidi","ivan","judy"],"limit":25,"offset":50,"total":1000}"#;
+const JSON_MEDIUM: &str = r#"{"users":["alice","bob","charlie","dave","eve","frank","grace","heidi","ivan","judy"],"limit":25,"offset":50,"total":1000}"#;
 
 const JSON_COMBO: &str =
     r#"{"users":["alice","bob"],"limit":10,"offset":0,"total":42,"mascot":"Ferris","score":99}"#;
@@ -112,17 +111,25 @@ fn deser_flatten_struct(c: &mut Criterion) {
     let mut g = c.benchmark_group("deser/flatten_struct");
 
     g.bench_function("midiserde/small", |b| {
-        b.iter(|| midiserde::json::from_str::<midi_types::FlattenStruct>(black_box(JSON_SMALL)).unwrap())
+        b.iter(|| {
+            midiserde::json::from_str::<midi_types::FlattenStruct>(black_box(JSON_SMALL)).unwrap()
+        })
     });
     g.bench_function("serde_json/small", |b| {
-        b.iter(|| serde_json::from_str::<serde_types::FlattenStruct>(black_box(JSON_SMALL)).unwrap())
+        b.iter(|| {
+            serde_json::from_str::<serde_types::FlattenStruct>(black_box(JSON_SMALL)).unwrap()
+        })
     });
 
     g.bench_function("midiserde/medium", |b| {
-        b.iter(|| midiserde::json::from_str::<midi_types::FlattenStruct>(black_box(JSON_MEDIUM)).unwrap())
+        b.iter(|| {
+            midiserde::json::from_str::<midi_types::FlattenStruct>(black_box(JSON_MEDIUM)).unwrap()
+        })
     });
     g.bench_function("serde_json/medium", |b| {
-        b.iter(|| serde_json::from_str::<serde_types::FlattenStruct>(black_box(JSON_MEDIUM)).unwrap())
+        b.iter(|| {
+            serde_json::from_str::<serde_types::FlattenStruct>(black_box(JSON_MEDIUM)).unwrap()
+        })
     });
 
     g.finish();
@@ -135,7 +142,9 @@ fn deser_flatten_struct(c: &mut Criterion) {
 fn deser_flatten_combo(c: &mut Criterion) {
     let mut g = c.benchmark_group("deser/flatten_combo");
     g.bench_function("midiserde", |b| {
-        b.iter(|| midiserde::json::from_str::<midi_types::FlattenCombo>(black_box(JSON_COMBO)).unwrap())
+        b.iter(|| {
+            midiserde::json::from_str::<midi_types::FlattenCombo>(black_box(JSON_COMBO)).unwrap()
+        })
     });
     g.bench_function("serde_json", |b| {
         b.iter(|| serde_json::from_str::<serde_types::FlattenCombo>(black_box(JSON_COMBO)).unwrap())
