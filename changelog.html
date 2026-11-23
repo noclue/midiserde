@@ -35,7 +35,7 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-e982461e.js";
+            window.path_to_searchindex_js = "searchindex-7ffa566f.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-7694d502.js"></script>
@@ -178,12 +178,41 @@
                 <div id="mdbook-content" class="content">
                     <main>
                         <h1 id="changelog"><a class="header" href="#changelog">Changelog</a></h1>
+<h2 id="unreleased"><a class="header" href="#unreleased">Unreleased</a></h2>
+<h2 id="012"><a class="header" href="#012">0.1.2</a></h2>
+<h3 id="improvements"><a class="header" href="#improvements">Improvements</a></h3>
+<ul>
+<li><strong><code>jiff</code> feature</strong>: <code>midiserde::with::jiff::{rfc3339, timestamp, signed_duration}</code> adapt <code>jiff::Timestamp</code> and <code>jiff::SignedDuration</code>. They write the same JSON as jiff’s own serde support and parse with jiff’s parsers: a <code>Display</code> timestamp string in UTC, Unix seconds truncated toward zero, and an ISO 8601 duration string (<code>"PT1.5S"</code>). The feature requires Rust 1.85 and does not bundle time zone data.</li>
+<li><strong><code>time</code> feature</strong>: <code>midiserde::with::time::{rfc3339, timestamp, duration}</code> adapt <code>time::OffsetDateTime</code> and <code>time::Duration</code>. They write the same JSON as <code>time::serde::rfc3339</code>, <code>time::serde::timestamp</code>, and <code>Duration</code>’s serde impl: RFC 3339 with the offset kept, Unix seconds rounded down, and a <code>[seconds, nanoseconds]</code> array with matching signs. Values RFC 3339 cannot express are written in <code>time</code>’s ISO 8601 form instead of failing, and read back. The feature requires Rust 1.88.</li>
+<li><strong><code>time_delta</code> reads its own negative output</strong>: <code>time_delta</code> writes −1.5 seconds as <code>[-1, -500000000]</code>, which it used to reject. It now reads that form as well as chrono’s <code>[-2, 500000000]</code>. What it writes is unchanged.</li>
+<li><strong><code>timestamp</code> rejects integers above <code>i64::MAX</code></strong>: they used to wrap to negative timestamps.</li>
+<li><strong>docs.rs shows every adapter</strong>: the crate is documented with all features enabled, and each <code>with</code> module is labelled with the feature it needs. Before, only the default <code>macros</code> feature was documented.</li>
+<li><strong>Warnings for attribute mistakes</strong>: two fields with the same JSON key, and <code>rename</code> or <code>with</code> on a flatten field in a Serialize-only derive (both are ignored), now raise a compile-time warning. They compiled silently before. <code>#[allow(deprecated)]</code> on the field, the struct, or a module silences them. Keys inside a flattened struct are not checked. They will be errors in a future release. The warnings use the <code>deprecated</code> lint, which is how a derive can warn on stable Rust.</li>
+<li><strong>Flattened maps deserialize each value once</strong>: a <code>HashMap</code>/<code>BTreeMap</code> flatten field reads values straight into the map’s value type instead of buffering them as <code>json::Value</code> and replaying them. A repeated key still keeps its last value, but every occurrence must now have the right type: <code>{"a":"x","a":1}</code> into a flattened <code>BTreeMap&lt;String, u32&gt;</code> is an error, as it is when deserializing that map directly. It used to succeed.</li>
+</ul>
+<h3 id="fixes"><a class="header" href="#fixes">Fixes</a></h3>
+<ul>
+<li><strong><code>skip_serializing_if</code> no longer drops the next field</strong>: when a field was skipped, the field after it was left out too, so <code>{a: None, b: 1, c: 2}</code> was written as <code>{"c":2}</code> and could not be read back. Structs with <code>#[mini(flatten)]</code> were not affected.</li>
+<li><strong>Generic structs derive <code>Deserialize</code></strong>: <code>#[derive(Deserialize)] struct Wrap&lt;T&gt; { v: T }</code> failed with E0310. Only the flatten support impl needs <code>T: 'static</code> now; the <code>Deserialize</code> impl keeps its usual bounds.</li>
+<li><strong><code>from_value</code> reads non-negative signed numbers into unsigned types</strong>: <code>to_value</code> stores signed integers as <code>Number::I64</code> even when they are non-negative, and replaying those always called <code>Visitor::negative</code>, so <code>from_value::&lt;u32&gt;(&amp;to_value(&amp;5i32))</code> failed. <code>to_value</code>’s output is unchanged. Two related changes: replaying a non-negative <code>I64</code> into <code>Value</code> or <code>Number</code> now gives <code>Number::U64</code>, which is what parsing the same JSON text gives (the JSON text is unchanged); and an <code>I64</code> too large for a smaller signed type, such as <code>5000000000</code> into <code>i32</code>, is now an error instead of being truncated, as it already was when parsing JSON.</li>
+<li><strong><code>with</code> works on generic fields</strong>: <code>#[mini(with = "...")]</code> on a field whose type uses a type parameter failed with “cannot find type <code>T</code>” in the Serialize derive.</li>
+</ul>
+<h3 id="deprecations"><a class="header" href="#deprecations">Deprecations</a></h3>
+<ul>
+<li><strong>chrono adapters</strong>: <code>midiserde::with::{rfc3339, timestamp, time_delta}</code> are deprecated in favor of the <code>jiff</code> and <code>time</code> adapters, because chrono is unmaintained (<a href="https://rustsec.org/advisories/RUSTSEC-2026-0543.html">RUSTSEC-2026-0543</a>). Their JSON format is unchanged. Naming one by its full path in <code>#[mini(with = "midiserde::with::...")]</code> now raises a deprecation warning at the attribute; the derive used to hide deprecation of <code>with</code> modules. <code>#[allow(deprecated)]</code> on the field, the struct, or an enclosing module silences it. Other paths are not checked. A <code>use</code> alias (<code>use midiserde::with::rfc3339;</code> then <code>with = "rfc3339"</code>) warns at the <code>use</code> instead. A renamed dependency (<code>with = "midi::with::rfc3339"</code>) does not warn at all.</li>
+</ul>
+<h3 id="dependencies"><a class="header" href="#dependencies">Dependencies</a></h3>
+<ul>
+<li><strong><code>base64</code> 0.23</strong>: The optional <code>base64</code> dependency is now 0.23 (was 0.22). <code>midiserde::with::base64</code> still encodes <code>Vec&lt;u8&gt;</code> with the standard alphabet and padding, so existing JSON is unchanged. The <code>base64</code> feature now requires Rust 1.71 (was 1.48).</li>
+<li><strong><code>syn</code> 3</strong>: The derive crate (<code>midi-internal</code>) now depends on <code>syn</code> 3. <code>#[mini(...)]</code> attribute syntax is unchanged. <code>syn</code> 3 requires Rust 1.71, the same floor as <code>syn</code> 2.0.119.</li>
+<li><strong>Criterion 0.8</strong>: Benchmarks now use Criterion 0.8 and <code>std::hint::black_box</code>. This dependency is dev-only.</li>
+</ul>
 <h2 id="011"><a class="header" href="#011">0.1.1</a></h2>
 <h3 id="breaking-changes"><a class="header" href="#breaking-changes">Breaking changes</a></h3>
 <ul>
 <li><code>#[mini(flatten = "field1, field2, ...")]</code> field lists are now <strong>ignored</strong> (previously required when combining multiple struct flattens). Existing code using field lists still compiles but the lists have no effect. Remove them at your convenience.</li>
 </ul>
-<h3 id="improvements"><a class="header" href="#improvements">Improvements</a></h3>
+<h3 id="improvements-1"><a class="header" href="#improvements-1">Improvements</a></h3>
 <ul>
 <li><strong>Streaming flatten deserialization</strong>: Struct flatten fields are now deserialized via <code>FlattenMap::accepts_key</code> routing, eliminating the buffer-and-replay double-parse overhead. Only HashMap/BTreeMap flatten fields still use buffering.</li>
 <li><strong>Streaming flatten serialization</strong>: All flatten fields (struct and map) are now serialized via <code>SerializeMapBuilder::create_ser_map</code>, streaming entries directly without an intermediate <code>Value</code> allocation. Midiserde adds <code>SerializeMapBuilder</code> impls for <code>HashMap</code> and <code>BTreeMap</code>, extracting the <code>Fragment::Map</code> from their existing <code>miniserde::Serialize::begin()</code>, so map flatten no longer uses <code>to_value</code> + buffer.</li>
@@ -191,7 +220,6 @@
 <li><strong>New public traits</strong>: <code>FlattenMap&lt;T&gt;</code>, <code>FlattenDeserialize</code>, and <code>SerializeMapBuilder</code> are generated for every derived struct, enabling efficient programmatic flatten composition.</li>
 <li><strong>Compile-time validation</strong>: At most one map (HashMap/BTreeMap) flatten field is allowed per struct; a clear error is emitted otherwise.</li>
 </ul>
-<h2 id="unreleased"><a class="header" href="#unreleased">Unreleased</a></h2>
 
                     </main>
 

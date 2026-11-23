@@ -35,7 +35,7 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-e982461e.js";
+            window.path_to_searchindex_js = "searchindex-7ffa566f.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-7694d502.js"></script>
@@ -678,7 +678,7 @@ where K: Hash + Eq + ToString, V: Serialize, H: BuildHasher,
 <p>While flatten was the most technically challenging feature, midiserde provides a broader set of serde-compatible attributes:</p>
 <p><strong><code>#[mini(rename = "json_key")]</code></strong> — Field and variant renaming for camelCase APIs or unconventional JSON naming.</p>
 <p><strong><code>#[mini(default)]</code> / <code>#[mini(default = "path")]</code></strong> — Missing-field handling. The plain form uses <code>Default::default()</code>, the path form calls a custom function <code>fn() -&gt; T</code>. This avoids serde’s requirement for the entire struct to be <code>Default</code>.</p>
-<p><strong><code>#[mini(with = "module")]</code></strong> — Custom serialization/deserialization. The module provides <code>begin(out: &amp;mut Option&lt;T&gt;) -&gt; &amp;mut dyn Visitor</code> and <code>serialize(value: &amp;T) -&gt; Fragment</code>. Midiserde ships adapters for <code>base64</code> (<code>Vec&lt;u8&gt;</code> as base64 strings), <code>rfc3339</code> and <code>timestamp</code> (chrono <code>DateTime&lt;Utc&gt;</code>), and <code>time_delta</code> (chrono <code>TimeDelta</code> as <code>[seconds, nanoseconds]</code> arrays).</p>
+<p><strong><code>#[mini(with = "module")]</code></strong> — Custom serialization/deserialization. The module provides <code>begin(out: &amp;mut Option&lt;T&gt;) -&gt; &amp;mut dyn Visitor</code> and <code>serialize(value: &amp;T) -&gt; Fragment</code>. Midiserde ships adapters for <code>base64</code> (<code>Vec&lt;u8&gt;</code> as base64 strings) and for the jiff (<code>with::jiff::{rfc3339, timestamp, signed_duration}</code>) and <code>time</code> (<code>with::time::{rfc3339, timestamp, duration}</code>) datetime crates. Each writes the same JSON as that crate’s own serde support, so data moves between serde and midiserde services unchanged. The older chrono adapters (<code>rfc3339</code>, <code>timestamp</code>, <code>time_delta</code>) are deprecated but keep their format.</p>
 <p><strong><code>#[mini(skip)]</code>, <code>#[mini(skip_serializing)]</code>, <code>#[mini(skip_deserializing)]</code></strong> — Field visibility control, matching serde’s behavior.</p>
 <p><strong><code>#[mini(skip_serializing_if = "path")]</code></strong> — Conditional serialization. <code>Option::is_none</code> and <code>Vec::is_empty</code> are common predicates.</p>
 <p><strong><code>from_value</code> / <code>to_value</code></strong> — miniserde does not ship these. Midiserde adds them, enabling the two-stage deserialization pattern that serde_json users rely on for polymorphic dispatch, config merging, and partial deserialization.</p>

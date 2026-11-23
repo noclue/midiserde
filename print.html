@@ -36,7 +36,7 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-e982461e.js";
+            window.path_to_searchindex_js = "searchindex-7ffa566f.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-7694d502.js"></script>
@@ -212,7 +212,7 @@
 midiserde = "0.1"
 </code></pre>
 <p>The <code>macros</code> feature is enabled by default, providing <code>Deserialize</code> and <code>Serialize</code> derive macros.</p>
-<p>For runnable examples, run <code>cargo run -p midiserde_examples --example &lt;name&gt;</code> with: <code>rename</code>, <code>defaults</code>, <code>flatten</code>, <code>skip</code>, <code>skip_serializing_if</code>, <code>custom_with</code>, <code>base64</code>, <code>chrono</code>, <code>two_stage</code>.</p>
+<p>For runnable examples, run <code>cargo run -p midiserde_examples --example &lt;name&gt;</code> with: <code>rename</code>, <code>defaults</code>, <code>flatten</code>, <code>skip</code>, <code>skip_serializing_if</code>, <code>custom_with</code>, <code>base64</code>, <code>chrono</code>, <code>jiff</code>, <code>time</code>, <code>two_stage</code>.</p>
 <h2 id="derive-macros"><a class="header" href="#derive-macros">Derive macros</a></h2>
 <p>Use <code>#[derive(Deserialize)]</code> and <code>#[derive(Serialize)]</code> with the <code>#[mini(...)]</code> attribute namespace:</p>
 <pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
@@ -288,21 +288,37 @@ let value = to_value(&amp;dog);
 </thead>
 <tbody>
 <tr><td><code>midiserde::with::base64</code></td><td><code>base64</code></td><td><code>Vec&lt;u8&gt;</code></td><td>Base64 string</td></tr>
-<tr><td><code>midiserde::with::rfc3339</code></td><td><code>chrono</code></td><td><code>chrono::DateTime&lt;Utc&gt;</code></td><td>RFC 3339 string, e.g. <code>"2024-02-21T14:30:00Z"</code></td></tr>
-<tr><td><code>midiserde::with::timestamp</code></td><td><code>chrono</code></td><td><code>chrono::DateTime&lt;Utc&gt;</code></td><td>Unix timestamp (seconds)</td></tr>
-<tr><td><code>midiserde::with::time_delta</code></td><td><code>chrono</code></td><td><code>chrono::TimeDelta</code></td><td><code>[seconds, nanoseconds]</code> array (chrono-compatible)</td></tr>
+<tr><td><code>midiserde::with::jiff::rfc3339</code></td><td><code>jiff</code></td><td><code>jiff::Timestamp</code></td><td>String from jiff’s <code>Display</code>, in UTC: <code>"2024-02-21T14:30:00.5Z"</code></td></tr>
+<tr><td><code>midiserde::with::jiff::timestamp</code></td><td><code>jiff</code></td><td><code>jiff::Timestamp</code></td><td>Unix seconds, truncated toward zero</td></tr>
+<tr><td><code>midiserde::with::jiff::signed_duration</code></td><td><code>jiff</code></td><td><code>jiff::SignedDuration</code></td><td>ISO 8601 duration: <code>"PT30S"</code>, <code>"-PT1.5S"</code></td></tr>
+<tr><td><code>midiserde::with::time::rfc3339</code></td><td><code>time</code></td><td><code>time::OffsetDateTime</code></td><td>RFC 3339, offset kept: <code>"2024-02-21T09:30:00-05:00"</code></td></tr>
+<tr><td><code>midiserde::with::time::timestamp</code></td><td><code>time</code></td><td><code>time::OffsetDateTime</code></td><td>Unix seconds, rounded down</td></tr>
+<tr><td><code>midiserde::with::time::duration</code></td><td><code>time</code></td><td><code>time::Duration</code></td><td><code>[seconds, nanoseconds]</code>, same sign: −1.5s is <code>[-1, -500000000]</code></td></tr>
+<tr><td><code>midiserde::with::rfc3339</code></td><td><code>chrono</code> (deprecated)</td><td><code>chrono::DateTime&lt;Utc&gt;</code></td><td>RFC 3339, UTC written as <code>+00:00</code></td></tr>
+<tr><td><code>midiserde::with::timestamp</code></td><td><code>chrono</code> (deprecated)</td><td><code>chrono::DateTime&lt;Utc&gt;</code></td><td>Unix seconds, rounded down</td></tr>
+<tr><td><code>midiserde::with::time_delta</code></td><td><code>chrono</code> (deprecated)</td><td><code>chrono::TimeDelta</code></td><td><code>[seconds, nanoseconds]</code>: −1.5s is written <code>[-1, -500000000]</code>; chrono’s <code>[-2, 500000000]</code> is also read</td></tr>
 </tbody>
 </table>
 </div>
+<p>The jiff and <code>time</code> adapters write the same JSON as each crate’s own serde support (<code>Timestamp</code> / <code>SignedDuration</code>’s serde impls, <code>jiff::fmt::serde::timestamp::second</code>, <code>time::serde::rfc3339</code>, <code>time::serde::timestamp</code>, and <code>time::Duration</code>’s serde impl), and parse with that crate’s own parsers. JSON written by a serde-based service reads back unchanged, and the reverse.</p>
+<p>The crates’ formats differ from each other, so switching crates can change the JSON:</p>
+<ul>
+<li><strong>Instants as strings:</strong> jiff converts to UTC and is lenient on input (it also accepts a space separator, omitted seconds, and <code>[time-zone]</code> annotations). <code>time</code> keeps the offset and requires full RFC 3339 (seconds and an offset), though it also accepts a space separator. Values RFC 3339 cannot express, such as years outside <code>0000..=9999</code>, are written in <code>time</code>’s ISO 8601 form instead of failing; see the <code>with::time::rfc3339</code> docs.</li>
+<li><strong>Unix seconds before 1970:</strong> jiff truncates (−1.5s is <code>-1</code>); <code>time</code> and chrono round down (<code>-2</code>).</li>
+<li><strong>Durations:</strong> jiff writes an ISO 8601 string, <code>time</code> a <code>[seconds, nanoseconds]</code> array.</li>
+</ul>
+<p>The chrono adapters are deprecated since 0.1.2, because chrono is unmaintained (<a href="https://rustsec.org/advisories/RUSTSEC-2026-0543.html">RUSTSEC-2026-0543</a>). They keep the JSON format of earlier releases but get no new features, and naming one by its full <code>midiserde::with::...</code> path in <code>#[mini(with = ...)]</code> raises a deprecation warning. To keep one field on chrono while you migrate, put <code>#[allow(deprecated)]</code> on that field (or on the struct or module). Use <code>allow</code>, not <code>expect</code>: the warning comes from code the derive generates, so an <code>expect</code> on the field is reported as unfulfilled.</p>
 <pre><code class="language-toml">[dependencies]
-midiserde = { version = "0.1", features = ["base64", "chrono"] }
+midiserde = { version = "0.1", features = ["base64", "jiff", "time"] }
 </code></pre>
 <pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
 </span><span class="boring">fn main() {
 </span>#[derive(Deserialize, Serialize)]
 struct Event {
-    #[mini(with = "midiserde::with::rfc3339")]
-    created_at: chrono::DateTime&lt;chrono::Utc&gt;,
+    #[mini(with = "midiserde::with::jiff::rfc3339")]
+    created_at: jiff::Timestamp,          // JSON: "2024-02-21T14:30:00Z"
+    #[mini(with = "midiserde::with::time::timestamp")]
+    updated_at: time::OffsetDateTime,     // JSON: 1708525800
 }
 
 #[derive(Deserialize, Serialize)]
@@ -313,8 +329,10 @@ struct Payload {
 
 #[derive(Deserialize, Serialize)]
 struct Config {
-    #[mini(with = "midiserde::with::time_delta")]
-    timeout: chrono::TimeDelta,  // JSON: [30, 0] for 30 seconds
+    #[mini(with = "midiserde::with::jiff::signed_duration")]
+    retry_after: jiff::SignedDuration,    // JSON: "PT30S"
+    #[mini(with = "midiserde::with::time::duration")]
+    timeout: time::Duration,              // JSON: [30, 0]
 }
 <span class="boring">}</span></code></pre>
 <h2 id="features"><a class="header" href="#features">Features</a></h2>
@@ -326,7 +344,9 @@ struct Config {
 <tbody>
 <tr><td><code>macros</code></td><td>yes</td><td>Enable <code>Deserialize</code> and <code>Serialize</code> derive macros</td></tr>
 <tr><td><code>base64</code></td><td>-</td><td><code>midiserde::with::base64</code> for <code>Vec&lt;u8&gt;</code></td></tr>
-<tr><td><code>chrono</code></td><td>-</td><td><code>rfc3339</code>, <code>timestamp</code>, <code>time_delta</code> for chrono types</td></tr>
+<tr><td><code>jiff</code></td><td>-</td><td><code>with::jiff::{rfc3339, timestamp, signed_duration}</code>. Requires Rust 1.85. Time zone data is not included.</td></tr>
+<tr><td><code>time</code></td><td>-</td><td><code>with::time::{rfc3339, timestamp, duration}</code>. Requires Rust 1.88.</td></tr>
+<tr><td><code>chrono</code></td><td>-</td><td>Deprecated. <code>rfc3339</code>, <code>timestamp</code>, <code>time_delta</code> for chrono types</td></tr>
 <tr><td><code>full</code></td><td>-</td><td>All optional features (handy for tests)</td></tr>
 </tbody>
 </table>
@@ -835,7 +855,7 @@ where K: Hash + Eq + ToString, V: Serialize, H: BuildHasher,
 <p>While flatten was the most technically challenging feature, midiserde provides a broader set of serde-compatible attributes:</p>
 <p><strong><code>#[mini(rename = "json_key")]</code></strong> — Field and variant renaming for camelCase APIs or unconventional JSON naming.</p>
 <p><strong><code>#[mini(default)]</code> / <code>#[mini(default = "path")]</code></strong> — Missing-field handling. The plain form uses <code>Default::default()</code>, the path form calls a custom function <code>fn() -&gt; T</code>. This avoids serde’s requirement for the entire struct to be <code>Default</code>.</p>
-<p><strong><code>#[mini(with = "module")]</code></strong> — Custom serialization/deserialization. The module provides <code>begin(out: &amp;mut Option&lt;T&gt;) -&gt; &amp;mut dyn Visitor</code> and <code>serialize(value: &amp;T) -&gt; Fragment</code>. Midiserde ships adapters for <code>base64</code> (<code>Vec&lt;u8&gt;</code> as base64 strings), <code>rfc3339</code> and <code>timestamp</code> (chrono <code>DateTime&lt;Utc&gt;</code>), and <code>time_delta</code> (chrono <code>TimeDelta</code> as <code>[seconds, nanoseconds]</code> arrays).</p>
+<p><strong><code>#[mini(with = "module")]</code></strong> — Custom serialization/deserialization. The module provides <code>begin(out: &amp;mut Option&lt;T&gt;) -&gt; &amp;mut dyn Visitor</code> and <code>serialize(value: &amp;T) -&gt; Fragment</code>. Midiserde ships adapters for <code>base64</code> (<code>Vec&lt;u8&gt;</code> as base64 strings) and for the jiff (<code>with::jiff::{rfc3339, timestamp, signed_duration}</code>) and <code>time</code> (<code>with::time::{rfc3339, timestamp, duration}</code>) datetime crates. Each writes the same JSON as that crate’s own serde support, so data moves between serde and midiserde services unchanged. The older chrono adapters (<code>rfc3339</code>, <code>timestamp</code>, <code>time_delta</code>) are deprecated but keep their format.</p>
 <p><strong><code>#[mini(skip)]</code>, <code>#[mini(skip_serializing)]</code>, <code>#[mini(skip_deserializing)]</code></strong> — Field visibility control, matching serde’s behavior.</p>
 <p><strong><code>#[mini(skip_serializing_if = "path")]</code></strong> — Conditional serialization. <code>Option::is_none</code> and <code>Vec::is_empty</code> are common predicates.</p>
 <p><strong><code>from_value</code> / <code>to_value</code></strong> — miniserde does not ship these. Midiserde adds them, enabling the two-stage deserialization pattern that serde_json users rely on for polymorphic dispatch, config merging, and partial deserialization.</p>
@@ -911,12 +931,41 @@ where K: Hash + Eq + ToString, V: Serialize, H: BuildHasher,
 <p>The experiment confirmed that midiserde’s flatten traits are well-suited for their intended purpose: hand-authored structs where compositional (de)serialization avoids code duplication and manual field routing. For machine-generated code with full type knowledge, the inline expansion remains the better choice — it produces faster runtime code, and the expected compile-time savings from reducing generated code volume did not materialize at scale.</p>
 <div style="break-before: page; page-break-before: always;"></div>
 <h1 id="changelog"><a class="header" href="#changelog">Changelog</a></h1>
+<h2 id="unreleased"><a class="header" href="#unreleased">Unreleased</a></h2>
+<h2 id="012"><a class="header" href="#012">0.1.2</a></h2>
+<h3 id="improvements"><a class="header" href="#improvements">Improvements</a></h3>
+<ul>
+<li><strong><code>jiff</code> feature</strong>: <code>midiserde::with::jiff::{rfc3339, timestamp, signed_duration}</code> adapt <code>jiff::Timestamp</code> and <code>jiff::SignedDuration</code>. They write the same JSON as jiff’s own serde support and parse with jiff’s parsers: a <code>Display</code> timestamp string in UTC, Unix seconds truncated toward zero, and an ISO 8601 duration string (<code>"PT1.5S"</code>). The feature requires Rust 1.85 and does not bundle time zone data.</li>
+<li><strong><code>time</code> feature</strong>: <code>midiserde::with::time::{rfc3339, timestamp, duration}</code> adapt <code>time::OffsetDateTime</code> and <code>time::Duration</code>. They write the same JSON as <code>time::serde::rfc3339</code>, <code>time::serde::timestamp</code>, and <code>Duration</code>’s serde impl: RFC 3339 with the offset kept, Unix seconds rounded down, and a <code>[seconds, nanoseconds]</code> array with matching signs. Values RFC 3339 cannot express are written in <code>time</code>’s ISO 8601 form instead of failing, and read back. The feature requires Rust 1.88.</li>
+<li><strong><code>time_delta</code> reads its own negative output</strong>: <code>time_delta</code> writes −1.5 seconds as <code>[-1, -500000000]</code>, which it used to reject. It now reads that form as well as chrono’s <code>[-2, 500000000]</code>. What it writes is unchanged.</li>
+<li><strong><code>timestamp</code> rejects integers above <code>i64::MAX</code></strong>: they used to wrap to negative timestamps.</li>
+<li><strong>docs.rs shows every adapter</strong>: the crate is documented with all features enabled, and each <code>with</code> module is labelled with the feature it needs. Before, only the default <code>macros</code> feature was documented.</li>
+<li><strong>Warnings for attribute mistakes</strong>: two fields with the same JSON key, and <code>rename</code> or <code>with</code> on a flatten field in a Serialize-only derive (both are ignored), now raise a compile-time warning. They compiled silently before. <code>#[allow(deprecated)]</code> on the field, the struct, or a module silences them. Keys inside a flattened struct are not checked. They will be errors in a future release. The warnings use the <code>deprecated</code> lint, which is how a derive can warn on stable Rust.</li>
+<li><strong>Flattened maps deserialize each value once</strong>: a <code>HashMap</code>/<code>BTreeMap</code> flatten field reads values straight into the map’s value type instead of buffering them as <code>json::Value</code> and replaying them. A repeated key still keeps its last value, but every occurrence must now have the right type: <code>{"a":"x","a":1}</code> into a flattened <code>BTreeMap&lt;String, u32&gt;</code> is an error, as it is when deserializing that map directly. It used to succeed.</li>
+</ul>
+<h3 id="fixes"><a class="header" href="#fixes">Fixes</a></h3>
+<ul>
+<li><strong><code>skip_serializing_if</code> no longer drops the next field</strong>: when a field was skipped, the field after it was left out too, so <code>{a: None, b: 1, c: 2}</code> was written as <code>{"c":2}</code> and could not be read back. Structs with <code>#[mini(flatten)]</code> were not affected.</li>
+<li><strong>Generic structs derive <code>Deserialize</code></strong>: <code>#[derive(Deserialize)] struct Wrap&lt;T&gt; { v: T }</code> failed with E0310. Only the flatten support impl needs <code>T: 'static</code> now; the <code>Deserialize</code> impl keeps its usual bounds.</li>
+<li><strong><code>from_value</code> reads non-negative signed numbers into unsigned types</strong>: <code>to_value</code> stores signed integers as <code>Number::I64</code> even when they are non-negative, and replaying those always called <code>Visitor::negative</code>, so <code>from_value::&lt;u32&gt;(&amp;to_value(&amp;5i32))</code> failed. <code>to_value</code>’s output is unchanged. Two related changes: replaying a non-negative <code>I64</code> into <code>Value</code> or <code>Number</code> now gives <code>Number::U64</code>, which is what parsing the same JSON text gives (the JSON text is unchanged); and an <code>I64</code> too large for a smaller signed type, such as <code>5000000000</code> into <code>i32</code>, is now an error instead of being truncated, as it already was when parsing JSON.</li>
+<li><strong><code>with</code> works on generic fields</strong>: <code>#[mini(with = "...")]</code> on a field whose type uses a type parameter failed with “cannot find type <code>T</code>” in the Serialize derive.</li>
+</ul>
+<h3 id="deprecations"><a class="header" href="#deprecations">Deprecations</a></h3>
+<ul>
+<li><strong>chrono adapters</strong>: <code>midiserde::with::{rfc3339, timestamp, time_delta}</code> are deprecated in favor of the <code>jiff</code> and <code>time</code> adapters, because chrono is unmaintained (<a href="https://rustsec.org/advisories/RUSTSEC-2026-0543.html">RUSTSEC-2026-0543</a>). Their JSON format is unchanged. Naming one by its full path in <code>#[mini(with = "midiserde::with::...")]</code> now raises a deprecation warning at the attribute; the derive used to hide deprecation of <code>with</code> modules. <code>#[allow(deprecated)]</code> on the field, the struct, or an enclosing module silences it. Other paths are not checked. A <code>use</code> alias (<code>use midiserde::with::rfc3339;</code> then <code>with = "rfc3339"</code>) warns at the <code>use</code> instead. A renamed dependency (<code>with = "midi::with::rfc3339"</code>) does not warn at all.</li>
+</ul>
+<h3 id="dependencies"><a class="header" href="#dependencies">Dependencies</a></h3>
+<ul>
+<li><strong><code>base64</code> 0.23</strong>: The optional <code>base64</code> dependency is now 0.23 (was 0.22). <code>midiserde::with::base64</code> still encodes <code>Vec&lt;u8&gt;</code> with the standard alphabet and padding, so existing JSON is unchanged. The <code>base64</code> feature now requires Rust 1.71 (was 1.48).</li>
+<li><strong><code>syn</code> 3</strong>: The derive crate (<code>midi-internal</code>) now depends on <code>syn</code> 3. <code>#[mini(...)]</code> attribute syntax is unchanged. <code>syn</code> 3 requires Rust 1.71, the same floor as <code>syn</code> 2.0.119.</li>
+<li><strong>Criterion 0.8</strong>: Benchmarks now use Criterion 0.8 and <code>std::hint::black_box</code>. This dependency is dev-only.</li>
+</ul>
 <h2 id="011"><a class="header" href="#011">0.1.1</a></h2>
 <h3 id="breaking-changes"><a class="header" href="#breaking-changes">Breaking changes</a></h3>
 <ul>
 <li><code>#[mini(flatten = "field1, field2, ...")]</code> field lists are now <strong>ignored</strong> (previously required when combining multiple struct flattens). Existing code using field lists still compiles but the lists have no effect. Remove them at your convenience.</li>
 </ul>
-<h3 id="improvements"><a class="header" href="#improvements">Improvements</a></h3>
+<h3 id="improvements-1"><a class="header" href="#improvements-1">Improvements</a></h3>
 <ul>
 <li><strong>Streaming flatten deserialization</strong>: Struct flatten fields are now deserialized via <code>FlattenMap::accepts_key</code> routing, eliminating the buffer-and-replay double-parse overhead. Only HashMap/BTreeMap flatten fields still use buffering.</li>
 <li><strong>Streaming flatten serialization</strong>: All flatten fields (struct and map) are now serialized via <code>SerializeMapBuilder::create_ser_map</code>, streaming entries directly without an intermediate <code>Value</code> allocation. Midiserde adds <code>SerializeMapBuilder</code> impls for <code>HashMap</code> and <code>BTreeMap</code>, extracting the <code>Fragment::Map</code> from their existing <code>miniserde::Serialize::begin()</code>, so map flatten no longer uses <code>to_value</code> + buffer.</li>
@@ -924,7 +973,6 @@ where K: Hash + Eq + ToString, V: Serialize, H: BuildHasher,
 <li><strong>New public traits</strong>: <code>FlattenMap&lt;T&gt;</code>, <code>FlattenDeserialize</code>, and <code>SerializeMapBuilder</code> are generated for every derived struct, enabling efficient programmatic flatten composition.</li>
 <li><strong>Compile-time validation</strong>: At most one map (HashMap/BTreeMap) flatten field is allowed per struct; a clear error is emitted otherwise.</li>
 </ul>
-<h2 id="unreleased"><a class="header" href="#unreleased">Unreleased</a></h2>
 
                     </main>
 

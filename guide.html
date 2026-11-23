@@ -35,7 +35,7 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-e982461e.js";
+            window.path_to_searchindex_js = "searchindex-7ffa566f.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-7694d502.js"></script>
@@ -194,7 +194,7 @@
 midiserde = "0.1"
 </code></pre>
 <p>The <code>macros</code> feature is enabled by default, providing <code>Deserialize</code> and <code>Serialize</code> derive macros.</p>
-<p>For runnable examples, run <code>cargo run -p midiserde_examples --example &lt;name&gt;</code> with: <code>rename</code>, <code>defaults</code>, <code>flatten</code>, <code>skip</code>, <code>skip_serializing_if</code>, <code>custom_with</code>, <code>base64</code>, <code>chrono</code>, <code>two_stage</code>.</p>
+<p>For runnable examples, run <code>cargo run -p midiserde_examples --example &lt;name&gt;</code> with: <code>rename</code>, <code>defaults</code>, <code>flatten</code>, <code>skip</code>, <code>skip_serializing_if</code>, <code>custom_with</code>, <code>base64</code>, <code>chrono</code>, <code>jiff</code>, <code>time</code>, <code>two_stage</code>.</p>
 <h2 id="derive-macros"><a class="header" href="#derive-macros">Derive macros</a></h2>
 <p>Use <code>#[derive(Deserialize)]</code> and <code>#[derive(Serialize)]</code> with the <code>#[mini(...)]</code> attribute namespace:</p>
 <pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
@@ -270,21 +270,37 @@ let value = to_value(&amp;dog);
 </thead>
 <tbody>
 <tr><td><code>midiserde::with::base64</code></td><td><code>base64</code></td><td><code>Vec&lt;u8&gt;</code></td><td>Base64 string</td></tr>
-<tr><td><code>midiserde::with::rfc3339</code></td><td><code>chrono</code></td><td><code>chrono::DateTime&lt;Utc&gt;</code></td><td>RFC 3339 string, e.g. <code>"2024-02-21T14:30:00Z"</code></td></tr>
-<tr><td><code>midiserde::with::timestamp</code></td><td><code>chrono</code></td><td><code>chrono::DateTime&lt;Utc&gt;</code></td><td>Unix timestamp (seconds)</td></tr>
-<tr><td><code>midiserde::with::time_delta</code></td><td><code>chrono</code></td><td><code>chrono::TimeDelta</code></td><td><code>[seconds, nanoseconds]</code> array (chrono-compatible)</td></tr>
+<tr><td><code>midiserde::with::jiff::rfc3339</code></td><td><code>jiff</code></td><td><code>jiff::Timestamp</code></td><td>String from jiff’s <code>Display</code>, in UTC: <code>"2024-02-21T14:30:00.5Z"</code></td></tr>
+<tr><td><code>midiserde::with::jiff::timestamp</code></td><td><code>jiff</code></td><td><code>jiff::Timestamp</code></td><td>Unix seconds, truncated toward zero</td></tr>
+<tr><td><code>midiserde::with::jiff::signed_duration</code></td><td><code>jiff</code></td><td><code>jiff::SignedDuration</code></td><td>ISO 8601 duration: <code>"PT30S"</code>, <code>"-PT1.5S"</code></td></tr>
+<tr><td><code>midiserde::with::time::rfc3339</code></td><td><code>time</code></td><td><code>time::OffsetDateTime</code></td><td>RFC 3339, offset kept: <code>"2024-02-21T09:30:00-05:00"</code></td></tr>
+<tr><td><code>midiserde::with::time::timestamp</code></td><td><code>time</code></td><td><code>time::OffsetDateTime</code></td><td>Unix seconds, rounded down</td></tr>
+<tr><td><code>midiserde::with::time::duration</code></td><td><code>time</code></td><td><code>time::Duration</code></td><td><code>[seconds, nanoseconds]</code>, same sign: −1.5s is <code>[-1, -500000000]</code></td></tr>
+<tr><td><code>midiserde::with::rfc3339</code></td><td><code>chrono</code> (deprecated)</td><td><code>chrono::DateTime&lt;Utc&gt;</code></td><td>RFC 3339, UTC written as <code>+00:00</code></td></tr>
+<tr><td><code>midiserde::with::timestamp</code></td><td><code>chrono</code> (deprecated)</td><td><code>chrono::DateTime&lt;Utc&gt;</code></td><td>Unix seconds, rounded down</td></tr>
+<tr><td><code>midiserde::with::time_delta</code></td><td><code>chrono</code> (deprecated)</td><td><code>chrono::TimeDelta</code></td><td><code>[seconds, nanoseconds]</code>: −1.5s is written <code>[-1, -500000000]</code>; chrono’s <code>[-2, 500000000]</code> is also read</td></tr>
 </tbody>
 </table>
 </div>
+<p>The jiff and <code>time</code> adapters write the same JSON as each crate’s own serde support (<code>Timestamp</code> / <code>SignedDuration</code>’s serde impls, <code>jiff::fmt::serde::timestamp::second</code>, <code>time::serde::rfc3339</code>, <code>time::serde::timestamp</code>, and <code>time::Duration</code>’s serde impl), and parse with that crate’s own parsers. JSON written by a serde-based service reads back unchanged, and the reverse.</p>
+<p>The crates’ formats differ from each other, so switching crates can change the JSON:</p>
+<ul>
+<li><strong>Instants as strings:</strong> jiff converts to UTC and is lenient on input (it also accepts a space separator, omitted seconds, and <code>[time-zone]</code> annotations). <code>time</code> keeps the offset and requires full RFC 3339 (seconds and an offset), though it also accepts a space separator. Values RFC 3339 cannot express, such as years outside <code>0000..=9999</code>, are written in <code>time</code>’s ISO 8601 form instead of failing; see the <code>with::time::rfc3339</code> docs.</li>
+<li><strong>Unix seconds before 1970:</strong> jiff truncates (−1.5s is <code>-1</code>); <code>time</code> and chrono round down (<code>-2</code>).</li>
+<li><strong>Durations:</strong> jiff writes an ISO 8601 string, <code>time</code> a <code>[seconds, nanoseconds]</code> array.</li>
+</ul>
+<p>The chrono adapters are deprecated since 0.1.2, because chrono is unmaintained (<a href="https://rustsec.org/advisories/RUSTSEC-2026-0543.html">RUSTSEC-2026-0543</a>). They keep the JSON format of earlier releases but get no new features, and naming one by its full <code>midiserde::with::...</code> path in <code>#[mini(with = ...)]</code> raises a deprecation warning. To keep one field on chrono while you migrate, put <code>#[allow(deprecated)]</code> on that field (or on the struct or module). Use <code>allow</code>, not <code>expect</code>: the warning comes from code the derive generates, so an <code>expect</code> on the field is reported as unfulfilled.</p>
 <pre><code class="language-toml">[dependencies]
-midiserde = { version = "0.1", features = ["base64", "chrono"] }
+midiserde = { version = "0.1", features = ["base64", "jiff", "time"] }
 </code></pre>
 <pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
 </span><span class="boring">fn main() {
 </span>#[derive(Deserialize, Serialize)]
 struct Event {
-    #[mini(with = "midiserde::with::rfc3339")]
-    created_at: chrono::DateTime&lt;chrono::Utc&gt;,
+    #[mini(with = "midiserde::with::jiff::rfc3339")]
+    created_at: jiff::Timestamp,          // JSON: "2024-02-21T14:30:00Z"
+    #[mini(with = "midiserde::with::time::timestamp")]
+    updated_at: time::OffsetDateTime,     // JSON: 1708525800
 }
 
 #[derive(Deserialize, Serialize)]
@@ -295,8 +311,10 @@ struct Payload {
 
 #[derive(Deserialize, Serialize)]
 struct Config {
-    #[mini(with = "midiserde::with::time_delta")]
-    timeout: chrono::TimeDelta,  // JSON: [30, 0] for 30 seconds
+    #[mini(with = "midiserde::with::jiff::signed_duration")]
+    retry_after: jiff::SignedDuration,    // JSON: "PT30S"
+    #[mini(with = "midiserde::with::time::duration")]
+    timeout: time::Duration,              // JSON: [30, 0]
 }
 <span class="boring">}</span></code></pre>
 <h2 id="features"><a class="header" href="#features">Features</a></h2>
@@ -308,7 +326,9 @@ struct Config {
 <tbody>
 <tr><td><code>macros</code></td><td>yes</td><td>Enable <code>Deserialize</code> and <code>Serialize</code> derive macros</td></tr>
 <tr><td><code>base64</code></td><td>-</td><td><code>midiserde::with::base64</code> for <code>Vec&lt;u8&gt;</code></td></tr>
-<tr><td><code>chrono</code></td><td>-</td><td><code>rfc3339</code>, <code>timestamp</code>, <code>time_delta</code> for chrono types</td></tr>
+<tr><td><code>jiff</code></td><td>-</td><td><code>with::jiff::{rfc3339, timestamp, signed_duration}</code>. Requires Rust 1.85. Time zone data is not included.</td></tr>
+<tr><td><code>time</code></td><td>-</td><td><code>with::time::{rfc3339, timestamp, duration}</code>. Requires Rust 1.88.</td></tr>
+<tr><td><code>chrono</code></td><td>-</td><td>Deprecated. <code>rfc3339</code>, <code>timestamp</code>, <code>time_delta</code> for chrono types</td></tr>
 <tr><td><code>full</code></td><td>-</td><td>All optional features (handy for tests)</td></tr>
 </tbody>
 </table>
