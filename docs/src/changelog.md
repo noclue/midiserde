@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.1.2
+
 ### Improvements
 
 - **`jiff` feature**: `midiserde::with::jiff::{rfc3339, timestamp, signed_duration}` adapt `jiff::Timestamp` and `jiff::SignedDuration`. They write the same JSON as jiff's own serde support and parse with jiff's parsers: a `Display` timestamp string in UTC, Unix seconds truncated toward zero, and an ISO 8601 duration string (`"PT1.5S"`). The feature requires Rust 1.85 and does not bundle time zone data.

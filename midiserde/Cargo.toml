@@ -1,6 +1,6 @@
 [package]
 name = "midiserde"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2021"
 authors = ["Kiril Karaatanasov <karaatanasov@gmail.com>"]
 license = "Apache-2.0"
@@ -21,7 +21,7 @@ jiff = { version = "1", default-features = false, features = ["std"], optional =
 time = { version = "0.3", features = ["formatting", "parsing"], optional = true }
 
 [dependencies.midi-internal]
-version = "0.1.1"
+version = "0.1.2"
 path = "../derive"
 optional = true
 
