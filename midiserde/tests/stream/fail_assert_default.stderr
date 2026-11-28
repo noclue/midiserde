@@ -1,0 +1,11 @@
+error[E0599]: no associated function or constant named `default` found for struct `AssertSend<u32>` in the current scope
+ --> tests/stream/fail_assert_default.rs:3:43
+  |
+3 |     let _ = midiserde::AssertSend::<u32>::default();
+  |                                           ^^^^^^^ associated function or constant not found in `AssertSend<u32>`
+  |
+note: if you're trying to build a new `AssertSend<u32>`, consider using `AssertSend::<T>::new` which returns `AssertSend<_>`
+ --> src/lib.rs
+  |
+  |     pub const unsafe fn new(value: T) -> Self {
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

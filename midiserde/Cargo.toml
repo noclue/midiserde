@@ -2,6 +2,9 @@
 name = "midiserde"
 version = "0.1.2"
 edition = "2021"
+# `#[diagnostic::on_unimplemented]` stabilized in Rust 1.78 (note: enabling the
+# optional `reqwest` feature pulls `reqwest 0.13`, which itself requires Rust 1.85+).
+rust-version = "1.78"
 authors = ["Kiril Karaatanasov <karaatanasov@gmail.com>"]
 license = "Apache-2.0"
 description = "When mini isn't enough and serde is too much"
@@ -17,11 +20,19 @@ exclude = ["target/*", "**/*.rs.bk"]
 miniserde = "0.1"
 base64 = { version = "0.23", optional = true }
 chrono = { version = "0.4", optional = true }
+itoa = { version = "1.0", optional = true }
 jiff = { version = "1", default-features = false, features = ["std"], optional = true }
+reqwest = { version = "0.13", default-features = false, optional = true }
 time = { version = "0.3", features = ["formatting", "parsing"], optional = true }
+zmij = { version = "1.0", optional = true }
+
+[target.'cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))'.dependencies]
+bytes = { version = "1.10.1", optional = true }
+http-body = { version = "1", optional = true }
+sync_wrapper = { version = "1.0", optional = true }
 
 [dependencies.midi-internal]
-version = "0.1.2"
+version = "=0.2.0"
 path = "../derive"
 optional = true
 
@@ -31,9 +42,17 @@ macros = ["dep:midi-internal"]
 base64 = ["dep:base64"]
 chrono = ["dep:chrono"]
 jiff = ["dep:jiff"]
+reqwest = [
+    "dep:reqwest",
+    "dep:bytes",
+    "dep:http-body",
+    "dep:sync_wrapper",
+    "dep:itoa",
+    "dep:zmij",
+]
 time = ["dep:time"]
 # All optional features for testing
-full = ["macros", "base64", "chrono", "jiff", "time"]
+full = ["macros", "base64", "chrono", "jiff", "reqwest", "time"]
 
 [dev-dependencies]
 # The `serde` features let the tests compare against each crate's own serde output.
@@ -44,6 +63,10 @@ criterion = "0.8"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 trybuild = { version = "1.0", features = ["diff"] }
+arbitrary = { version = "1", features = ["derive"] }
+arbtest = "0.3"
+socket2 = "0.6"
+tokio = { version = "1", features = ["rt", "macros", "net", "io-util", "time", "sync"] }
 
 [package.metadata.docs.rs]
 # Document every adapter, each labelled with the feature that enables it.

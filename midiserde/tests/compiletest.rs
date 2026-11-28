@@ -54,3 +54,11 @@ fn attribute_mistake_warnings_can_be_allowed() {
     let t = trybuild::TestCases::new();
     t.pass("tests/warnings_allowed/*.rs");
 }
+
+#[cfg(feature = "macros")]
+#[test]
+fn send_serialize_bounds() {
+    let t = trybuild::TestCases::new();
+    t.pass("tests/stream/pass_*.rs");
+    t.compile_fail("tests/stream/fail_*.rs");
+}
