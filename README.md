@@ -177,6 +177,7 @@ struct Config {
 | `jiff` | - | `with::jiff::{rfc3339, timestamp, signed_duration}`. Requires Rust 1.85. Time zone data is not included. |
 | `time` | - | `with::time::{rfc3339, timestamp, duration}`. Requires Rust 1.88. |
 | `chrono` | - | Deprecated. `rfc3339`, `timestamp`, `time_delta` for chrono types |
+| `reqwest` | - | Streaming JSON bodies for `reqwest`. Requires Rust 1.85. |
 | `full` | - | All optional features (handy for tests) |
 
 ## License

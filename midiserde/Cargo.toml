@@ -2,9 +2,6 @@
 name = "midiserde"
 version = "0.1.2"
 edition = "2021"
-# `#[diagnostic::on_unimplemented]` stabilized in Rust 1.78 (note: enabling the
-# optional `reqwest` feature pulls `reqwest 0.13`, which itself requires Rust 1.85+).
-rust-version = "1.78"
 authors = ["Kiril Karaatanasov <karaatanasov@gmail.com>"]
 license = "Apache-2.0"
 description = "When mini isn't enough and serde is too much"
@@ -29,10 +26,11 @@ zmij = { version = "1.0", optional = true }
 [target.'cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))'.dependencies]
 bytes = { version = "1.10.1", optional = true }
 http-body = { version = "1", optional = true }
-sync_wrapper = { version = "1.0", optional = true }
+tokio = { version = "1.51", default-features = false, features = ["rt", "sync"], optional = true }
+tokio-util = { version = "0.7.20", default-features = false, features = ["rt"], optional = true }
 
 [dependencies.midi-internal]
-version = "=0.2.0"
+version = "0.1.2"
 path = "../derive"
 optional = true
 
@@ -46,9 +44,10 @@ reqwest = [
     "dep:reqwest",
     "dep:bytes",
     "dep:http-body",
-    "dep:sync_wrapper",
     "dep:itoa",
     "dep:zmij",
+    "dep:tokio",
+    "dep:tokio-util",
 ]
 time = ["dep:time"]
 # All optional features for testing
@@ -66,12 +65,16 @@ trybuild = { version = "1.0", features = ["diff"] }
 arbitrary = { version = "1", features = ["derive"] }
 arbtest = "0.3"
 socket2 = "0.6"
-tokio = { version = "1", features = ["rt", "macros", "net", "io-util", "time", "sync"] }
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "net", "io-util", "time", "sync"] }
 
 [package.metadata.docs.rs]
 # Document every adapter, each labelled with the feature that enables it.
 all-features = true
 rustdoc-args = ["--cfg", "docsrs"]
+
+[[example]]
+name = "stream_throughput"
+required-features = ["reqwest"]
 
 [[bench]]
 name = "flatten_bench"

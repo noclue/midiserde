@@ -2,20 +2,17 @@
 //!
 //! Run: `cargo test -p midiserde --features full --test reqwest_slow_consumer -- --nocapture`
 
-#![cfg(all(
-    feature = "reqwest",
-    feature = "macros",
-    not(target_arch = "wasm32")
-))]
+#![cfg(all(feature = "reqwest", feature = "macros", not(target_arch = "wasm32")))]
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::io::{self, Write};
 use std::net::SocketAddr;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use midiserde::reqwest::{BodySerializer, RequestBuilderExt};
+use http_body::Body as _;
+use midiserde::reqwest::{BodySerializer, JsonBody, RequestBuilderExt};
 use midiserde::Shared;
 use socket2::{Domain, Protocol, Socket, Type};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -112,14 +109,12 @@ impl Write for Fnv {
 }
 
 #[derive(Clone, midiserde::Serialize, serde::Serialize)]
-#[mini(stream)]
 struct RecordMeta {
     source: String,
     flags: u32,
 }
 
 #[derive(Clone, midiserde::Serialize, serde::Serialize)]
-#[mini(stream)]
 struct Record {
     id: u64,
     name: String,
@@ -130,7 +125,6 @@ struct Record {
 }
 
 #[derive(Clone, midiserde::Serialize, serde::Serialize)]
-#[mini(stream)]
 struct Dataset {
     records: Vec<Record>,
 }
@@ -241,8 +235,11 @@ fn header_value<'a>(headers: &'a [u8], name: &[u8]) -> Option<&'a [u8]> {
 }
 
 fn is_chunked(headers: &[u8]) -> bool {
-    header_value(headers, b"transfer-encoding")
-        .is_some_and(|value| value.windows(7).any(|window| window.eq_ignore_ascii_case(b"chunked")))
+    header_value(headers, b"transfer-encoding").is_some_and(|value| {
+        value
+            .windows(7)
+            .any(|window| window.eq_ignore_ascii_case(b"chunked"))
+    })
 }
 
 fn content_length(headers: &[u8]) -> Option<usize> {
@@ -336,7 +333,11 @@ async fn read_exact(sock: &mut TcpStream, win: &mut Window, out: &mut [u8]) -> i
     Ok(())
 }
 
-async fn discard_body_exact(sock: &mut TcpStream, win: &mut Window, mut left: usize) -> io::Result<()> {
+async fn discard_body_exact(
+    sock: &mut TcpStream,
+    win: &mut Window,
+    mut left: usize,
+) -> io::Result<()> {
     while left > 0 {
         if win.rest().is_empty() {
             let n = win.fill(sock).await?;
@@ -363,20 +364,16 @@ fn parse_hex(line: &[u8]) -> io::Result<usize> {
             b'0'..=b'9' => byte - b'0',
             b'a'..=b'f' => byte - b'a' + 10,
             b'A'..=b'F' => byte - b'A' + 10,
-            _ => {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    "bad chunk size",
-                ))
-            }
+            _ => return Err(io::Error::new(io::ErrorKind::InvalidData, "bad chunk size")),
         };
         digits += 1;
-        n = n
-            .saturating_mul(16)
-            .saturating_add(usize::from(digit));
+        n = n.saturating_mul(16).saturating_add(usize::from(digit));
     }
     if digits == 0 {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "empty chunk size"));
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "empty chunk size",
+        ));
     }
     Ok(n)
 }
@@ -403,7 +400,8 @@ impl Pace {
     fn observe(&mut self, payload: u64) {
         const PERCENT: [u64; 5] = [10, 25, 50, 75, 95];
         while self.next_sample < PERCENT.len()
-            && payload.saturating_mul(100) >= self.expected_len.saturating_mul(PERCENT[self.next_sample])
+            && payload.saturating_mul(100)
+                >= self.expected_len.saturating_mul(PERCENT[self.next_sample])
         {
             self.samples[self.next_sample] = live_bytes();
             self.next_sample += 1;
@@ -535,6 +533,66 @@ async fn serve(mut sock: TcpStream, expected_len: u64) -> io::Result<Report> {
     })
 }
 
+fn block_on<F: std::future::Future>(fut: F) -> F::Output {
+    struct Park {
+        thread: std::thread::Thread,
+        woke: AtomicBool,
+    }
+    impl std::task::Wake for Park {
+        fn wake(self: Arc<Self>) {
+            self.woke.store(true, Ordering::SeqCst);
+            self.thread.unpark();
+        }
+    }
+    let park = Arc::new(Park {
+        thread: std::thread::current(),
+        woke: AtomicBool::new(false),
+    });
+    let waker = std::task::Waker::from(Arc::clone(&park));
+    let mut cx = std::task::Context::from_waker(&waker);
+    let mut fut = std::pin::pin!(fut);
+    loop {
+        park.woke.store(false, Ordering::SeqCst);
+        match fut.as_mut().poll(&mut cx) {
+            std::task::Poll::Ready(value) => return value,
+            std::task::Poll::Pending => {
+                let deadline = Instant::now() + Duration::from_secs(5);
+                loop {
+                    if park.woke.swap(false, Ordering::SeqCst) {
+                        break;
+                    }
+                    let now = Instant::now();
+                    if now >= deadline {
+                        panic!("timed out waiting for the warmup body");
+                    }
+                    std::thread::park_timeout(deadline - now);
+                }
+            }
+        }
+    }
+}
+
+/// Run one small body to completion on `serializer`'s worker, off the Tokio
+/// thread and without opening a connection.
+fn warm_worker(serializer: &BodySerializer) {
+    let body = serializer.to_http_body(sample_record(0));
+    std::thread::scope(|scope| {
+        scope.spawn(move || drain_body(body));
+    });
+}
+
+fn drain_body(mut body: JsonBody) {
+    block_on(async move {
+        loop {
+            match std::future::poll_fn(|cx| std::pin::Pin::new(&mut body).poll_frame(cx)).await {
+                None => break,
+                Some(Ok(_frame)) => {}
+                Some(Err(err)) => panic!("warmup body failed: {err}"),
+            }
+        }
+    });
+}
+
 fn listen_small() -> (tokio::net::TcpListener, String) {
     let socket = Socket::new(Domain::IPV4, Type::STREAM, Some(Protocol::TCP)).unwrap();
     socket.set_recv_buffer_size(RECV_BUF).unwrap();
@@ -554,7 +612,10 @@ async fn fifty_mib_stream_keeps_a_flat_heap() {
     let probe = sample_record(0);
     let mid = midiserde::json::to_string(&probe);
     let ser = serde_json::to_string(&probe).unwrap();
-    assert_eq!(mid, ser, "one record must match serde_json before the 50 MiB run");
+    assert_eq!(
+        mid, ser,
+        "one record must match serde_json before the 50 MiB run"
+    );
 
     let dataset = Arc::new(build_dataset());
     let mut reference = Fnv::new();
@@ -582,7 +643,12 @@ async fn fifty_mib_stream_keeps_a_flat_heap() {
         .timeout(Duration::from_secs(60))
         .build()
         .unwrap();
-    let serializer = BodySerializer::default();
+    // One buffer: the body returns `Pending` before a frame exists, so hyper
+    // flushes each chunk before the next acquire unless the pool has no spare.
+    let serializer = BodySerializer::builder()
+        .worker_count(1)
+        .buffer_count(1)
+        .build();
     let warmup = client
         .post(&url)
         .body("{\"warmup\":true}")
@@ -590,6 +656,7 @@ async fn fifty_mib_stream_keeps_a_flat_heap() {
         .await
         .unwrap();
     assert!(warmup.bytes().await.unwrap().is_empty());
+    warm_worker(&serializer);
 
     let idle_baseline = live_bytes();
     reset_peak_to_current();
@@ -600,6 +667,16 @@ async fn fifty_mib_stream_keeps_a_flat_heap() {
         .await
         .unwrap();
     drop(response);
+    let drop_deadline = Instant::now() + Duration::from_secs(5);
+    while Arc::strong_count(&dataset) != 1 {
+        if Instant::now() >= drop_deadline {
+            panic!(
+                "dataset was not dropped, strong_count={}",
+                Arc::strong_count(&dataset)
+            );
+        }
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
 
     let pending = serializer.__pending_count();
     let peak = peak_live_bytes();
@@ -621,7 +698,10 @@ async fn fifty_mib_stream_keeps_a_flat_heap() {
 
     assert_eq!(report.len, reference.len);
     assert_eq!(report.hash, reference.state);
-    assert!(pending > 0, "pool never applied backpressure (__pending_count == 0)");
+    assert!(
+        pending > 0,
+        "pool never applied backpressure (__pending_count == 0)"
+    );
     assert!(report.ticks >= 150, "pacing ticks {}", report.ticks);
     assert!(
         sample_max.saturating_sub(sample_min) < 64 * 1024,

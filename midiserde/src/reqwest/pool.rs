@@ -133,6 +133,13 @@ impl AsRef<[u8]> for ChunkLease {
     }
 }
 
+impl ChunkLease {
+    /// The configured chunk limit. Not the `Vec` capacity.
+    pub(crate) fn buffer_size(&self) -> usize {
+        self.pool.buffer_size
+    }
+}
+
 impl Drop for ChunkLease {
     fn drop(&mut self) {
         let mut buf = std::mem::take(&mut self.buf);
@@ -193,39 +200,26 @@ mod tests {
     use std::panic::{catch_unwind, AssertUnwindSafe};
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
-    use std::task::{RawWaker, RawWakerVTable, Waker};
+    use std::task::{Wake, Waker};
 
     use super::BufferPool;
 
-    struct Wake {
+    struct WakeState {
         panic: bool,
         hit: AtomicBool,
     }
 
-    fn waker(state: &Arc<Wake>) -> Waker {
-        unsafe fn clone(ptr: *const ()) -> RawWaker {
-            let arc = Arc::from_raw(ptr.cast::<Wake>());
-            let cloned = Arc::clone(&arc);
-            std::mem::forget(arc);
-            RawWaker::new(Arc::into_raw(cloned).cast(), &VTABLE)
-        }
-        unsafe fn wake(ptr: *const ()) {
-            let arc = Arc::from_raw(ptr.cast::<Wake>());
-            wake_by_ref(Arc::as_ptr(&arc).cast());
-        }
-        unsafe fn wake_by_ref(ptr: *const ()) {
-            let state = &*ptr.cast::<Wake>();
-            if state.panic {
+    impl Wake for WakeState {
+        fn wake(self: Arc<Self>) {
+            if self.panic {
                 panic!("waker");
             }
-            state.hit.store(true, Ordering::SeqCst);
+            self.hit.store(true, Ordering::SeqCst);
         }
-        unsafe fn drop_waker(ptr: *const ()) {
-            drop(Arc::from_raw(ptr.cast::<Wake>()));
-        }
-        static VTABLE: RawWakerVTable = RawWakerVTable::new(clone, wake, wake_by_ref, drop_waker);
-        let raw = RawWaker::new(Arc::into_raw(Arc::clone(state)).cast(), &VTABLE);
-        unsafe { Waker::from_raw(raw) }
+    }
+
+    fn waker(state: &Arc<WakeState>) -> Waker {
+        Waker::from(Arc::clone(state))
     }
 
     #[test]
@@ -234,16 +228,16 @@ mod tests {
         let holder = pool.alloc_body_id();
         let first = pool.alloc_body_id();
         let second = pool.alloc_body_id();
-        let quiet = Arc::new(Wake {
+        let quiet = Arc::new(WakeState {
             panic: false,
             hit: AtomicBool::new(false),
         });
         let lease = pool.acquire(holder, &waker(&quiet)).unwrap();
-        let panics = Arc::new(Wake {
+        let panics = Arc::new(WakeState {
             panic: true,
             hit: AtomicBool::new(false),
         });
-        let survives = Arc::new(Wake {
+        let survives = Arc::new(WakeState {
             panic: false,
             hit: AtomicBool::new(false),
         });

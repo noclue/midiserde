@@ -83,33 +83,6 @@ pub struct FieldAttrs {
     pub skip_serializing_if: Option<syn::Path>,
 }
 
-/// `#[mini(stream)]` on a struct opts into `SendSerialize` and `SendFlatten`.
-///
-/// Other container attributes are ignored. Field attributes are parsed
-/// separately, so a `#[mini(rename)]` on a field is not seen here.
-pub fn stream_requested(attrs: &[Attribute]) -> Result<bool> {
-    let mut stream = false;
-    for attr in attrs {
-        if !attr.path().is_ident("mini") {
-            continue;
-        }
-        attr.parse_nested_meta(|meta| {
-            if !meta.path.is_ident("stream") {
-                return Ok(());
-            }
-            if stream {
-                return Err(meta.error("duplicate stream attribute"));
-            }
-            if meta.input.peek(syn::Token![=]) {
-                return Err(meta.error("#[mini(stream)] takes no value"));
-            }
-            stream = true;
-            Ok(())
-        })?;
-    }
-    Ok(stream)
-}
-
 /// Find #[mini(...)] attributes on a field.
 fn parse_field_attrs(attrs: &[Attribute]) -> Result<FieldAttrs> {
     let mut result = FieldAttrs::default();

@@ -4,10 +4,7 @@
 // Browser and `none` targets only call `to_string`. The chunk sink, spill
 // buffer, and their helpers exist for the native streaming body.
 #![cfg_attr(
-    all(
-        target_arch = "wasm32",
-        any(target_os = "unknown", target_os = "none")
-    ),
+    all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none")),
     allow(dead_code)
 )]
 
@@ -41,10 +38,7 @@ macro_rules! extend_lifetime_impl {
 /// this string. On native targets the function is only referenced from tests
 /// and the wasm cfg, so the non-test native build treats it as unused.
 #[cfg_attr(
-    not(all(
-        target_arch = "wasm32",
-        any(target_os = "unknown", target_os = "none")
-    )),
+    not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))),
     allow(dead_code)
 )]
 pub(crate) fn to_string<T>(value: &T) -> String
@@ -70,14 +64,8 @@ where
 }
 
 enum Layer<'a> {
-    Seq {
-        seq: Box<dyn Seq + 'a>,
-        first: bool,
-    },
-    Map {
-        map: Box<dyn Map + 'a>,
-        first: bool,
-    },
+    Seq { seq: Box<dyn Seq + 'a>, first: bool },
+    Map { map: Box<dyn Map + 'a>, first: bool },
 }
 
 enum Phase<'a> {
@@ -264,10 +252,7 @@ impl Sink for CountingSink {
 }
 
 #[cfg_attr(
-    not(all(
-        target_arch = "wasm32",
-        any(target_os = "unknown", target_os = "none")
-    )),
+    not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))),
     allow(dead_code)
 )]
 struct StringSink(String);
@@ -291,10 +276,7 @@ impl Sink for StringSink {
 }
 
 #[cfg_attr(
-    not(all(
-        target_arch = "wasm32",
-        any(target_os = "unknown", target_os = "none")
-    )),
+    not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))),
     allow(dead_code)
 )]
 fn push_utf8(out: &mut String, bytes: &[u8]) {
@@ -440,6 +422,7 @@ impl<'a> SerializerCore<'a> {
 
     /// Returns `false` when the value is fully serialized and the drive loop
     /// should stop.
+    #[allow(unsafe_code)]
     fn step_stack<S: Sink>(&mut self, sink: &mut S) -> bool {
         let step = match self.stack.last_mut() {
             None => Step::Finished,
@@ -463,9 +446,8 @@ impl<'a> SerializerCore<'a> {
             Some(Layer::Map { map, first }) => {
                 // SAFETY invariant: `map` remains on `self.stack` and is neither
                 // mutated nor dropped until `key` and `next` finish serializing.
-                let entry = unsafe {
-                    extend_lifetime!(map.next() as Option<(Cow<str>, &dyn Serialize)>)
-                };
+                let entry =
+                    unsafe { extend_lifetime!(map.next() as Option<(Cow<str>, &dyn Serialize)>) };
                 match entry {
                     Some((key, next)) => {
                         let was_first = *first;
@@ -654,10 +636,9 @@ mod tests {
         chars.push('\u{2028}');
         assert_equiv(&chars);
 
-        let value: Value = miniserde::json::from_str(
-            r#"{"b":1,"a":[true,null,"hi\n\"\\",{"z":[]}],"empty":{}}"#,
-        )
-        .unwrap();
+        let value: Value =
+            miniserde::json::from_str(r#"{"b":1,"a":[true,null,"hi\n\"\\",{"z":[]}],"empty":{}}"#)
+                .unwrap();
         assert_equiv(&value);
     }
 

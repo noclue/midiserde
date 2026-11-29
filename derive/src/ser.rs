@@ -217,7 +217,6 @@ fn try_expand(input: &DeriveInput) -> Result<TokenStream> {
 }
 
 fn derive_struct(input: &DeriveInput, fields: &FieldsNamed) -> Result<TokenStream> {
-    let stream = attr::stream_requested(&input.attrs)?;
     let ident = &input.ident;
     let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
 
@@ -309,9 +308,7 @@ fn derive_struct(input: &DeriveInput, fields: &FieldsNamed) -> Result<TokenStrea
                 struct #wrapper_name #wrapper_impl_generics (&'__a #ident #ty_generics) #where_clause;
                 impl #wrapper_impl_generics miniserde::Serialize for #wrapper_name #wrapper_ty_generics #bounded_where_clause {
                     fn begin(&self) -> miniserde::ser::Fragment<'_> {
-                        // Collect any Seq/Map the adapter returns before `begin`
-                        // returns, so a `!Send` iterator cannot outlive this call.
-                        midiserde::__private::sanitize_fragment(#with_path::serialize(&self.0.#field))
+                        #with_path::serialize(&self.0.#field)
                     }
                 }
             }
@@ -341,79 +338,6 @@ fn derive_struct(input: &DeriveInput, fields: &FieldsNamed) -> Result<TokenStrea
     } else {
         let body = generate_normal_next(&field_info);
         (quote! {}, quote! {}, body)
-    };
-
-    // `#[mini(stream)]` is opt-in. The impl is absent otherwise, so a recursive
-    // struct still compiles when nobody is streaming it.
-    //
-    // HRTB bounds keep a concrete field that is not `SendSerialize` from being
-    // a hard error: the impl simply does not apply. Occurrences of `Self` inside
-    // a field are replaced with a local witness. `Vec<Node>` inside `Node` is
-    // then `Vec<__MidiSendOk>: SendSerialize`, which does not mention `Node`,
-    // so direct and generic recursion do not overflow the trait solver.
-    // Mutually recursive structs still overflow if both opt in; those need a
-    // manual `unsafe impl SendSerialize`.
-    //
-    // Flattened fields require `SendFlatten`, not `SendSerialize`. A safe
-    // `SerializeMapBuilder` on an enum, `Box<T>`, or `&T` must not count.
-    let send_impl = if stream {
-        let self_ty: syn::Type = parse_quote!(#ident #ty_generics);
-        let mut send_where = bounded_where_clause.clone();
-        send_where
-            .predicates
-            .push(parse_quote!(for<'__s> Self: miniserde::Serialize));
-        for f in field_info
-            .iter()
-            .filter(|f| !f.skip_serializing && (f.flatten || f.with.is_none()))
-        {
-            let ty = erase_self(f.ty, &self_ty);
-            if f.flatten {
-                send_where.predicates.push(
-                    parse_quote!(for<'__s> #ty: midiserde::SendFlatten + ::core::marker::Sync),
-                );
-            } else {
-                send_where.predicates.push(
-                    parse_quote!(for<'__s> #ty: midiserde::SendSerialize + ::core::marker::Sync),
-                );
-            }
-        }
-        quote! {
-            #[allow(dead_code)]
-            struct __MidiSendOk;
-            impl miniserde::Serialize for __MidiSendOk {
-                fn begin(&self) -> miniserde::ser::Fragment<'_> {
-                    let _ = self;
-                    miniserde::ser::Fragment::Null
-                }
-            }
-            impl midiserde::SerializeMapBuilder for __MidiSendOk {
-                fn create_ser_map(&self) -> ::std::boxed::Box<dyn miniserde::ser::Map + '_> {
-                    let _ = self;
-                    struct __Empty;
-                    impl miniserde::ser::Map for __Empty {
-                        fn next(
-                            &mut self,
-                        ) -> ::core::option::Option<(
-                            ::std::borrow::Cow<'_, ::core::primitive::str>,
-                            &dyn miniserde::Serialize,
-                        )> {
-                            ::core::option::Option::None
-                        }
-                    }
-                    ::std::boxed::Box::new(__Empty)
-                }
-            }
-            unsafe impl midiserde::SendSerialize for __MidiSendOk {}
-            unsafe impl midiserde::SendFlatten for __MidiSendOk {}
-
-            #[allow(unknown_lints, private_bounds, private_interfaces)]
-            unsafe impl #impl_generics midiserde::SendSerialize for #ident #ty_generics #send_where {}
-
-            #[allow(unknown_lints, private_bounds, private_interfaces)]
-            unsafe impl #impl_generics midiserde::SendFlatten for #ident #ty_generics #send_where {}
-        }
-    } else {
-        quote! {}
     };
 
     let deprecation_check = attr::with_deprecation_check(
@@ -464,83 +388,8 @@ fn derive_struct(input: &DeriveInput, fields: &FieldsNamed) -> Result<TokenStrea
                     )
                 }
             }
-
-            #send_impl
         };
     })
-}
-
-/// Replace `Self` (the struct being derived, or the `Self` keyword) so a
-/// field bound does not mention the impl's own type.
-fn erase_self(ty: &syn::Type, self_ty: &syn::Type) -> syn::Type {
-    if ty == self_ty || is_self_keyword(ty) {
-        return parse_quote!(__MidiSendOk);
-    }
-    match ty {
-        syn::Type::Reference(inner) => {
-            let mut inner = inner.clone();
-            *inner.elem = erase_self(&inner.elem, self_ty);
-            syn::Type::Reference(inner)
-        }
-        syn::Type::Ptr(inner) => {
-            let mut inner = inner.clone();
-            *inner.elem = erase_self(&inner.elem, self_ty);
-            syn::Type::Ptr(inner)
-        }
-        syn::Type::Slice(inner) => {
-            let mut inner = inner.clone();
-            *inner.elem = erase_self(&inner.elem, self_ty);
-            syn::Type::Slice(inner)
-        }
-        syn::Type::Array(inner) => {
-            let mut inner = inner.clone();
-            *inner.elem = erase_self(&inner.elem, self_ty);
-            syn::Type::Array(inner)
-        }
-        syn::Type::Tuple(inner) => {
-            let mut inner = inner.clone();
-            for elem in &mut inner.elems {
-                *elem = erase_self(elem, self_ty);
-            }
-            syn::Type::Tuple(inner)
-        }
-        syn::Type::Paren(inner) => {
-            let mut inner = inner.clone();
-            *inner.elem = erase_self(&inner.elem, self_ty);
-            syn::Type::Paren(inner)
-        }
-        syn::Type::Group(inner) => {
-            let mut inner = inner.clone();
-            *inner.elem = erase_self(&inner.elem, self_ty);
-            syn::Type::Group(inner)
-        }
-        syn::Type::Path(inner) => {
-            let mut inner = inner.clone();
-            if let Some(qself) = &mut inner.qself {
-                *qself.ty = erase_self(&qself.ty, self_ty);
-            }
-            for segment in &mut inner.path.segments {
-                let syn::PathArguments::AngleBracketed(args) = &mut segment.arguments else {
-                    continue;
-                };
-                for arg in &mut args.args {
-                    let syn::GenericArgument::Type(arg_ty) = arg else {
-                        continue;
-                    };
-                    *arg_ty = erase_self(arg_ty, self_ty);
-                }
-            }
-            syn::Type::Path(inner)
-        }
-        _ => ty.clone(),
-    }
-}
-
-fn is_self_keyword(ty: &syn::Type) -> bool {
-    match ty {
-        syn::Type::Path(path) => path.qself.is_none() && path.path.is_ident("Self"),
-        _ => false,
-    }
 }
 
 fn derive_enum(input: &DeriveInput, enumeration: &syn::DataEnum) -> Result<TokenStream> {
@@ -584,9 +433,6 @@ fn derive_enum(input: &DeriveInput, enumeration: &syn::DataEnum) -> Result<Token
                     }
                 }
             }
-
-            // Variants only emit `Fragment::Str(Cow::Borrowed("..."))`.
-            unsafe impl midiserde::SendSerialize for #ident {}
         };
     })
 }

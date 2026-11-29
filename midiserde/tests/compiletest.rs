@@ -55,10 +55,10 @@ fn attribute_mistake_warnings_can_be_allowed() {
     t.pass("tests/warnings_allowed/*.rs");
 }
 
-#[cfg(feature = "macros")]
+#[cfg(all(feature = "macros", feature = "reqwest"))]
 #[test]
-fn send_serialize_bounds() {
+fn streaming_accepts_recursive_types() {
     let t = trybuild::TestCases::new();
-    t.pass("tests/stream/pass_*.rs");
-    t.compile_fail("tests/stream/fail_*.rs");
+    t.pass("tests/reqwest_compile/pass_*.rs");
+    t.compile_fail("tests/reqwest_compile/fail_*.rs");
 }

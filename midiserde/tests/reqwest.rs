@@ -1,4 +1,4 @@
-//! Streaming body behavior, `SendSerialize`, and loopback HTTP framing.
+//! Streaming body behavior and loopback HTTP framing.
 //!
 //! Run: `cargo test -p midiserde --features full --test reqwest`
 
@@ -9,48 +9,84 @@ fn reqwest_streaming_disabled() {}
 #[cfg(all(feature = "reqwest", feature = "macros"))]
 mod enabled {
     use std::borrow::Cow;
+    use std::cell::Cell;
     use std::collections::BTreeMap;
     use std::io;
     use std::marker::PhantomData;
     use std::pin::Pin;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
-    use std::task::{Context, Poll, Waker};
-    use std::time::Duration;
+    use std::task::{Context, Poll, Wake, Waker};
+    use std::thread;
+    use std::time::{Duration, Instant};
 
     use http_body::Body as _;
-    use miniserde::ser::{Fragment, Serialize};
     use midiserde::reqwest::{
         serialized_len, BodySerializer, JsonBody, RequestBuilderExt, StreamError,
     };
-    use midiserde::{json, AssertSend, SendSerialize, Shared};
+    use midiserde::{json, Shared};
+    use miniserde::ser::{Fragment, Seq, Serialize};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::{TcpListener, TcpStream};
 
-    // `Waker::noop` is 1.85. These tests build only with `reqwest`, which needs it.
-    #[allow(clippy::incompatible_msrv)]
-    fn poll_frame<T>(
-        body: &mut JsonBody<T>,
-    ) -> Poll<Option<Result<http_body::Frame<bytes::Bytes>, StreamError>>>
-    where
-        T: SendSerialize + Send + Sync,
-    {
-        let waker = Waker::noop();
-        let mut cx = Context::from_waker(waker);
-        Pin::new(&mut *body).poll_frame(&mut cx)
+    struct Park {
+        thread: std::thread::Thread,
+        woke: AtomicBool,
     }
 
-    fn drive<T>(body: &mut JsonBody<T>, buffer_size: usize) -> Result<Vec<u8>, StreamError>
-    where
-        T: SendSerialize + Send + Sync,
-    {
+    impl Wake for Park {
+        fn wake(self: Arc<Self>) {
+            self.woke.store(true, Ordering::SeqCst);
+            self.thread.unpark();
+        }
+    }
+
+    /// Park the thread until `fut` is ready. A lost wakeup fails after 5 seconds
+    /// instead of hanging.
+    fn block_on<F: std::future::Future>(fut: F) -> F::Output {
+        let park = Arc::new(Park {
+            thread: std::thread::current(),
+            woke: AtomicBool::new(false),
+        });
+        let waker = Waker::from(Arc::clone(&park));
+        let mut cx = Context::from_waker(&waker);
+        let mut fut = std::pin::pin!(fut);
+        loop {
+            park.woke.store(false, Ordering::SeqCst);
+            match fut.as_mut().poll(&mut cx) {
+                Poll::Ready(value) => return value,
+                Poll::Pending => {
+                    let deadline = Instant::now() + Duration::from_secs(5);
+                    loop {
+                        if park.woke.swap(false, Ordering::SeqCst) {
+                            break;
+                        }
+                        let now = Instant::now();
+                        if now >= deadline {
+                            panic!("timed out waiting for a streaming body");
+                        }
+                        std::thread::park_timeout(deadline - now);
+                    }
+                }
+            }
+        }
+    }
+
+    fn poll_frame(
+        body: &mut JsonBody,
+    ) -> Option<Result<http_body::Frame<bytes::Bytes>, StreamError>> {
+        block_on(std::future::poll_fn(|cx| {
+            Pin::new(&mut *body).poll_frame(cx)
+        }))
+    }
+
+    fn drive(body: &mut JsonBody, buffer_size: usize) -> Result<Vec<u8>, StreamError> {
         let mut out = Vec::new();
         loop {
             match poll_frame(body) {
-                Poll::Pending => panic!("pending with no frames held"),
-                Poll::Ready(None) => return Ok(out),
-                Poll::Ready(Some(Err(err))) => return Err(err),
-                Poll::Ready(Some(Ok(frame))) => {
+                None => return Ok(out),
+                Some(Err(err)) => return Err(err),
+                Some(Ok(frame)) => {
                     let bytes = frame.into_data().unwrap();
                     assert!(!bytes.is_empty(), "frame must carry bytes");
                     if !body.is_end_stream() {
@@ -64,7 +100,7 @@ mod enabled {
 
     fn assert_streamed<T>(value: T)
     where
-        T: Serialize + SendSerialize + Send + Sync + 'static,
+        T: Serialize + Send + 'static,
     {
         let expected = json::to_string(&value);
         assert_eq!(serialized_len(&value), expected.len() as u64);
@@ -75,7 +111,7 @@ mod enabled {
         let mut body = ser.to_http_body(value);
         let got = drive(&mut body, 1).unwrap();
         assert_eq!(got, expected.as_bytes());
-        assert!(matches!(poll_frame(&mut body), Poll::Ready(None)));
+        assert!(poll_frame(&mut body).is_none());
     }
 
     #[test]
@@ -103,7 +139,6 @@ mod enabled {
         assert_streamed(BTreeMap::<String, u32>::new());
 
         #[derive(Clone, midiserde::Serialize)]
-        #[mini(stream)]
         struct Person {
             #[mini(rename = "full_name")]
             name: String,
@@ -123,12 +158,10 @@ mod enabled {
         });
 
         #[derive(Clone, midiserde::Serialize)]
-        #[mini(stream)]
         struct City {
             city: String,
         }
         #[derive(Clone, midiserde::Serialize)]
-        #[mini(stream)]
         struct Envelope {
             id: u32,
             #[mini(flatten)]
@@ -149,61 +182,27 @@ mod enabled {
         assert_streamed(Shared(Arc::new(vec!["a".to_owned(), "b".to_owned()])));
 
         #[derive(midiserde::Serialize)]
-        #[mini(stream)]
         struct SkipParam<T> {
             #[mini(skip_serializing)]
             _skip: PhantomData<T>,
             n: u32,
         }
-        fn require<T: SendSerialize>() {}
-        require::<SkipParam<NotSendSerialize>>();
-        assert_streamed(SkipParam::<NotSendSerialize> {
+        assert_streamed(SkipParam::<Plain> {
             _skip: PhantomData,
             n: 4,
         });
     }
 
-    struct NotSendSerialize;
-    impl Serialize for NotSendSerialize {
+    struct Plain;
+    impl Serialize for Plain {
         fn begin(&self) -> Fragment<'_> {
             Fragment::Null
         }
     }
 
-    mod hidden {
-        pub struct Secret(pub u8);
-        impl miniserde::Serialize for Secret {
-            fn begin(&self) -> miniserde::ser::Fragment<'_> {
-                miniserde::ser::Fragment::U64(u64::from(self.0))
-            }
-        }
-    }
-
-    #[test]
-    fn assert_send_field_enables_streaming() {
-        #[derive(midiserde::Serialize)]
-        #[mini(stream)]
-        struct Wrap {
-            secret: AssertSend<hidden::Secret>,
-            n: u32,
-        }
-        let value = Wrap {
-            secret: unsafe { AssertSend::new(hidden::Secret(1)) },
-            n: 2,
-        };
-        let expected = json::to_string(&value);
-        assert_eq!(serialized_len(&value), expected.len() as u64);
-        let mut body = BodySerializer::builder()
-            .buffer_count(1)
-            .buffer_size(1)
-            .build()
-            .to_http_body(value);
-        assert_eq!(drive(&mut body, 1).unwrap(), expected.as_bytes());
-    }
-
     mod order {
-        use std::borrow::Cow;
         use miniserde::ser::{Fragment, Map, Serialize};
+        use std::borrow::Cow;
 
         static ONE: u32 = 1;
         static TWO: u32 = 2;
@@ -228,8 +227,8 @@ mod enabled {
     }
 
     mod rcseq {
-        use std::rc::Rc;
         use miniserde::ser::{Fragment, Seq, Serialize};
+        use std::rc::Rc;
 
         pub fn serialize<T>(_: &T) -> Fragment<'static> {
             struct Iter {
@@ -254,58 +253,31 @@ mod enabled {
     }
 
     #[test]
-    fn with_map_order_and_rc_iterator_cross_thread() {
+    fn map_order_and_rc_iterator() {
         #[derive(Clone, midiserde::Serialize)]
-        #[mini(stream)]
         struct Ordered {
             #[mini(with = "order")]
             field: u8,
         }
         #[derive(midiserde::Serialize)]
-        #[mini(stream)]
         struct HoldingRc {
             #[mini(with = "rcseq")]
             n: u8,
         }
-        let ordered = json::to_string(&Ordered { field: 0 });
-        assert_eq!(ordered, r#"{"field":{"z":1,"a":2}}"#);
-        assert_streamed(Ordered { field: 0 });
+        let ordered = Ordered { field: 0 };
+        assert_eq!(json::to_string(&ordered), r#"{"field":{"z":1,"a":2}}"#);
+        assert_streamed(ordered);
 
-        let rc_json = json::to_string(&HoldingRc { n: 0 });
+        let holding = HoldingRc { n: 0 };
+        let rc_json = json::to_string(&holding);
         assert_eq!(rc_json, r#"{"n":[7]}"#);
-        let mut body = BodySerializer::builder()
-            .buffer_count(1)
-            .buffer_size(1)
-            .build()
-            .to_http_body(HoldingRc { n: 0 });
-        let mut out = Vec::new();
-        loop {
-            match poll_frame(&mut body) {
-                Poll::Ready(Some(Ok(frame))) => {
-                    out.extend_from_slice(&frame.into_data().unwrap());
-                    if out.contains(&b'[') {
-                        break;
-                    }
-                }
-                other => panic!("adapter should start on this thread, got {other:?}"),
-            }
-        }
-        let joined = std::thread::spawn(move || {
-            let mut body = body;
-            let rest = drive(&mut body, 1).unwrap();
-            out.extend_from_slice(&rest);
-            out
-        })
-        .join()
-        .unwrap();
-        assert_eq!(joined, rc_json.as_bytes());
+        assert_streamed(holding);
     }
 
     #[cfg(feature = "base64")]
     #[test]
     fn base64_adapter_matches() {
         #[derive(Clone, midiserde::Serialize)]
-        #[mini(stream)]
         struct Blob {
             #[mini(with = "midiserde::with::base64")]
             raw: Vec<u8>,
@@ -319,7 +291,6 @@ mod enabled {
     #[test]
     fn time_adapters_match() {
         #[derive(Clone, midiserde::Serialize)]
-        #[mini(stream)]
         struct Stamp {
             #[mini(with = "midiserde::with::time::rfc3339")]
             at: time::OffsetDateTime,
@@ -340,7 +311,6 @@ mod enabled {
     #[test]
     fn jiff_adapters_match() {
         #[derive(Clone, midiserde::Serialize)]
-        #[mini(stream)]
         struct Stamp {
             #[mini(with = "midiserde::with::jiff::rfc3339")]
             at: jiff::Timestamp,
@@ -369,15 +339,12 @@ mod enabled {
             }
         }
     }
-    unsafe impl SendSerialize for Flip {}
-
     struct Bomb;
     impl Serialize for Bomb {
         fn begin(&self) -> Fragment<'_> {
             panic!("must not serialize a failed builder");
         }
     }
-    unsafe impl SendSerialize for Bomb {}
 
     #[test]
     fn sized_length_mismatch_modes() {
@@ -390,8 +357,14 @@ mod enabled {
         });
         let err = drive(&mut body, 32).unwrap_err();
         assert!(body.is_end_stream());
-        assert_eq!(err.expected(), 7);
-        assert_eq!(err.actual(), 4);
+        match err {
+            StreamError::LengthMismatch { expected, actual } => {
+                assert!(actual < expected);
+                assert_eq!(expected, 7);
+                assert_eq!(actual, 4);
+            }
+            other => panic!("{other:?}"),
+        }
 
         let overflow = BodySerializer::builder()
             .buffer_count(1)
@@ -401,8 +374,14 @@ mod enabled {
             long: AtomicBool::new(false),
         });
         let err = drive(&mut body, 32).unwrap_err();
-        assert_eq!(err.expected(), 4);
-        assert_eq!(err.actual(), 7);
+        match err {
+            StreamError::LengthMismatch { expected, actual } => {
+                assert!(actual > expected);
+                assert_eq!(expected, 4);
+                assert_eq!(actual, 7);
+            }
+            other => panic!("{other:?}"),
+        }
 
         let boundary = BodySerializer::builder()
             .buffer_count(1)
@@ -412,14 +391,16 @@ mod enabled {
             long: AtomicBool::new(false),
         });
         match poll_frame(&mut body) {
-            Poll::Ready(Some(Err(err))) => {
-                assert_eq!(err.expected(), 4);
-                assert_eq!(err.actual(), 4);
+            Some(Err(StreamError::LengthMismatch { expected, actual })) => {
+                assert_eq!(expected, 4);
+                assert_eq!(actual, 4);
                 assert!(body.is_end_stream());
             }
-            other => panic!("exact-boundary mismatch should fail on the first chunk, got {other:?}"),
+            other => {
+                panic!("exact-boundary mismatch should fail on the first chunk, got {other:?}")
+            }
         }
-        assert!(matches!(poll_frame(&mut body), Poll::Ready(None)));
+        assert!(poll_frame(&mut body).is_none());
     }
 
     fn client() -> reqwest::Client {
@@ -476,7 +457,10 @@ mod enabled {
                     break i;
                 }
                 if !self.fill().await? {
-                    return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "eof in headers"));
+                    return Err(io::Error::new(
+                        io::ErrorKind::UnexpectedEof,
+                        "eof in headers",
+                    ));
                 }
             };
             let text = String::from_utf8(self.rest()[..header_len].to_vec())
@@ -529,8 +513,9 @@ mod enabled {
                 let mut body = Vec::new();
                 loop {
                     let line = self.read_line().await?;
-                    let size = usize::from_str_radix(line.split(';').next().unwrap_or("").trim(), 16)
-                        .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
+                    let size =
+                        usize::from_str_radix(line.split(';').next().unwrap_or("").trim(), 16)
+                            .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
                     if size == 0 {
                         loop {
                             if self.read_line().await?.is_empty() {
@@ -609,7 +594,6 @@ mod enabled {
     }
 
     #[derive(Clone, midiserde::Serialize)]
-    #[mini(stream)]
     struct Msg {
         code: u32,
         message: String,
@@ -626,7 +610,12 @@ mod enabled {
     async fn json_stream_is_chunked() {
         let (url, handle) = serve_one().await;
         let expected = json::to_string(&sample());
-        client().post(&url).json_stream(sample()).send().await.unwrap();
+        client()
+            .post(&url)
+            .json_stream(sample())
+            .send()
+            .await
+            .unwrap();
         let req = finish(handle).await;
         assert_eq!(
             req.header_values("content-type").as_slice(),
@@ -876,5 +865,278 @@ mod enabled {
             .unwrap();
         assert_eq!(bodies.len(), 28);
         assert_eq!(ser.__alloc_count(), 2);
+    }
+
+    mod local_rc {
+        use miniserde::ser::{Fragment, Seq, Serialize};
+        use std::rc::Rc;
+
+        static SEVEN: u32 = 7;
+
+        pub fn serialize<T>(_: &T) -> Fragment<'static> {
+            struct Iter {
+                rc: Rc<u8>,
+                n: u8,
+            }
+            impl Seq for Iter {
+                fn next(&mut self) -> Option<&dyn Serialize> {
+                    let _ = Rc::as_ref(&self.rc);
+                    if self.n == 0 {
+                        self.n = 1;
+                        Some(&SEVEN)
+                    } else {
+                        None
+                    }
+                }
+            }
+            Fragment::Seq(Box::new(Iter {
+                rc: Rc::new(1),
+                n: 0,
+            }))
+        }
+    }
+
+    struct SendWithLocalRc;
+
+    impl Serialize for SendWithLocalRc {
+        fn begin(&self) -> Fragment<'_> {
+            local_rc::serialize(self)
+        }
+    }
+
+    #[test]
+    fn send_value_with_local_rc_iterator() {
+        let expected = json::to_string(&SendWithLocalRc);
+        assert_eq!(expected, "[7]");
+        assert_streamed(SendWithLocalRc);
+
+        #[derive(midiserde::Serialize)]
+        struct ViaWith {
+            #[mini(with = "local_rc")]
+            n: u8,
+        }
+        let value = ViaWith { n: 0 };
+        assert_eq!(json::to_string(&value), r#"{"n":[7]}"#);
+        assert_streamed(value);
+    }
+
+    struct CellNum(Cell<u64>);
+
+    impl Serialize for CellNum {
+        fn begin(&self) -> Fragment<'_> {
+            Fragment::U64(self.0.get())
+        }
+    }
+
+    #[test]
+    fn send_but_not_sync_streams() {
+        fn assert_send<T: Send>() {}
+        assert_send::<CellNum>();
+        let value = CellNum(Cell::new(11));
+        assert_eq!(json::to_string(&value), "11");
+        assert_streamed(value);
+    }
+
+    fn drain_wrapped(body: &mut reqwest::Body) -> Vec<u8> {
+        let mut out = Vec::new();
+        loop {
+            match block_on(std::future::poll_fn(|cx| {
+                Pin::new(&mut *body).poll_frame(cx)
+            })) {
+                None => return out,
+                Some(Err(err)) => panic!("body failed: {err}"),
+                Some(Ok(frame)) => {
+                    let bytes = frame.into_data().expect("data frame");
+                    out.extend_from_slice(&bytes);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn to_body_works_outside_a_runtime() {
+        let mut body = midiserde::reqwest::to_body(vec![1u32, 2, 3]);
+        assert_eq!(drain_wrapped(&mut body), b"[1,2,3]");
+    }
+
+    #[test]
+    fn body_completes_after_its_serializer_is_dropped() {
+        let value = vec!["hello".to_owned(), "world".to_owned()];
+        let expected = json::to_string(&value);
+        let mut body = {
+            let ser = BodySerializer::builder().worker_count(1).build();
+            ser.to_http_body(value)
+        };
+        assert_eq!(drive(&mut body, 32 * 1024).unwrap(), expected.as_bytes());
+    }
+
+    #[test]
+    fn stalled_bodies_leave_one_buffer_for_the_rest() {
+        const STALLED: usize = 3;
+        const OTHERS: usize = 8;
+        let ser = BodySerializer::builder()
+            .worker_count(1)
+            .buffer_count(STALLED + 1)
+            .buffer_size(8)
+            .build();
+        let payload = "x".repeat(64);
+        let mut held = Vec::new();
+        let mut stalled = Vec::new();
+        for _ in 0..STALLED {
+            let mut body = ser.to_http_body(payload.clone());
+            let frame = poll_frame(&mut body).expect("first frame").expect("frame");
+            let bytes = frame.into_data().unwrap();
+            assert_eq!(bytes.len(), 8);
+            held.push(bytes);
+            stalled.push(body);
+        }
+        for i in 0..OTHERS {
+            let mut body = ser.to_http_body(i);
+            let got = drive(&mut body, 8).unwrap();
+            assert_eq!(got, json::to_string(&i).into_bytes());
+        }
+        let expected = json::to_string(&payload);
+        for (mut body, first) in stalled.into_iter().zip(held) {
+            let mut got = first.to_vec();
+            got.extend(drive(&mut body, 8).unwrap());
+            assert_eq!(got, expected.as_bytes());
+        }
+    }
+
+    struct DropFlag {
+        flag: Arc<AtomicBool>,
+        text: &'static str,
+    }
+
+    impl Serialize for DropFlag {
+        fn begin(&self) -> Fragment<'_> {
+            Fragment::Str(Cow::Borrowed(self.text))
+        }
+    }
+
+    impl Drop for DropFlag {
+        fn drop(&mut self) {
+            self.flag.store(true, Ordering::SeqCst);
+        }
+    }
+
+    fn wait_until_dropped(flag: &AtomicBool) {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !flag.load(Ordering::SeqCst) {
+            if Instant::now() >= deadline {
+                panic!("value was not dropped");
+            }
+            thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    #[test]
+    fn dropping_a_body_drops_the_value() {
+        let ser = BodySerializer::builder()
+            .worker_count(1)
+            .buffer_count(2)
+            .buffer_size(8)
+            .build();
+        let live = Arc::new(AtomicBool::new(false));
+        let mut body = ser.to_http_body(DropFlag {
+            flag: Arc::clone(&live),
+            text: "abcdefghijklmnopqrstuvwxyz",
+        });
+        let frame = poll_frame(&mut body).expect("frame").expect("chunk");
+        assert!(!frame.into_data().unwrap().is_empty());
+        assert!(
+            !live.load(Ordering::SeqCst),
+            "value dropped before the body"
+        );
+        drop(body);
+        wait_until_dropped(&live);
+
+        let never = Arc::new(AtomicBool::new(false));
+        let body = ser.to_http_body(DropFlag {
+            flag: Arc::clone(&never),
+            text: "z",
+        });
+        drop(body);
+        wait_until_dropped(&never);
+    }
+
+    struct PanicAfterStart;
+
+    impl Serialize for PanicAfterStart {
+        fn begin(&self) -> Fragment<'_> {
+            panic!("boom");
+        }
+    }
+
+    #[test]
+    fn panic_then_another_body_on_the_same_worker() {
+        let ser = BodySerializer::builder()
+            .worker_count(1)
+            .buffer_count(2)
+            .buffer_size(32)
+            .build();
+        let mut body = ser.to_http_body(PanicAfterStart);
+        match poll_frame(&mut body) {
+            Some(Err(StreamError::SerializerStopped)) => {}
+            other => panic!("expected SerializerStopped, got {other:?}"),
+        }
+        assert!(poll_frame(&mut body).is_none());
+        let mut next = ser.to_http_body(7u32);
+        assert_eq!(drive(&mut next, 32).unwrap(), b"7");
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn http_panic_mid_stream_omits_the_terminator() {
+        struct Later;
+        impl Serialize for Later {
+            fn begin(&self) -> Fragment<'_> {
+                struct Iter {
+                    n: u8,
+                }
+                impl Seq for Iter {
+                    fn next(&mut self) -> Option<&dyn Serialize> {
+                        self.n += 1;
+                        if self.n == 1 {
+                            Some(&LONG)
+                        } else {
+                            panic!("mid-stream");
+                        }
+                    }
+                }
+                Fragment::Seq(Box::new(Iter { n: 0 }))
+            }
+        }
+        static LONG: &str = "abcdefghijklmnopqrstuvwxyz0123456789";
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await?;
+            read_http(&mut sock).await
+        });
+        let ser = BodySerializer::builder()
+            .worker_count(1)
+            .buffer_count(2)
+            .buffer_size(8)
+            .build();
+        let err = client()
+            .post(&url)
+            .json_stream_with(Later, &ser)
+            .send()
+            .await
+            .expect_err("a mid-stream panic must fail the request");
+        let chain = error_chain(&err);
+        assert!(
+            chain.contains("JSON serializer stopped"),
+            "error chain: {chain}"
+        );
+        let server_result = tokio::time::timeout(Duration::from_secs(5), server)
+            .await
+            .expect("server timed out")
+            .unwrap();
+        assert!(
+            server_result.is_err(),
+            "server observed a finished chunked body"
+        );
     }
 }

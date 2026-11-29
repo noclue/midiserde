@@ -277,7 +277,7 @@ Keep `attach_json` as implemented:
 
 1. Reset the body to `Body::default()`.
 2. If `try_clone()` is `None`, the builder holds an error: drop `value`, spawn nothing, skip `serialized_len`, and return the builder.
-3. Otherwise build the body, remove `Content-Length` and `Transfer-Encoding`, keep `Content-Type` only if **every** existing value is a JSON media type (else set `application/json`), and reassemble with `from_parts`.
+3. Otherwise build the body, remove `Content-Length` and `Transfer-Encoding`, keep `Content-Type` only if **every** existing value is one JSON media type (else set `application/json`), and reassemble with `from_parts`. A JSON media type is `application/json`, or a single `type/subtype` whose subtype ends in `+json` and has a name before that suffix. Parameters after `;` are ignored. A comma-separated list (`text/plain, application/x+json`) and a bare `+json` are not JSON media types.
 
 Unsized bodies use chunked encoding on HTTP/1.1. Sized bodies set `Content-Length` from a pre-pass that runs **on the calling thread** before `value` moves to a worker. Streaming bodies cannot be cloned, so redirects and retries cannot replay them.
 
@@ -301,7 +301,11 @@ Rewriting this core as an `async` writer is **out of scope**. It would replace t
 
 Keep: eager and lazy pools, `acquire` returning a `ChunkLease` or registering a waker, panic-safe `ChunkLease::drop` that returns the buffer and wakes all waiters outside the lock (with `WakeRest`), poison-tolerant locking, `deregister`, and the counters. Waking all waiters remains necessary: a woken body may be cancelled before it polls again.
 
-*Known issue, predates this refactor, out of scope:* `acquire` and `deregister` can drop an old `Waker` while holding the pool mutex (`clone_from`, `retain`). That runs waker-defined code under the lock, and worker-side lease drops now use the same mutex. Track it separately; do not change it here.
+*Known issue, predates this refactor, out of scope:* `acquire` and `deregister` can drop an old `Waker` while holding the pool mutex (`clone_from`, `retain`). That runs waker-defined code under the lock, and worker-side lease drops now use the same mutex. Track it separately; do not change it here. It needs an unusual custom waker and has not been reproduced.
+
+*Fairness, not implemented.* `ChunkLease::drop` returns one buffer and then wakes **every** waiter. Whoever polls first takes that buffer. On a single-threaded runtime the upload that just released it polls again first, so a waiting upload sends nothing until the holders finish. Confirmed with release-build HTTP uploads of about 200 MB to a local server, one run per setup: 1 buffer and 2 uploads (single- and multi-threaded) left the second idle until the first finished; 2 buffers and 3 uploads on a single-threaded runtime left the third idle until the others finished; the same 2/3 case on a multi-threaded runtime started all three within 35 ms, and 2 buffers with 6 uploads started all six within 83 ms. So a shared serializer with the default 2 buffers can hold an upload until its request times out, depending on scheduling.
+
+Document one buffer per concurrent upload. Do **not** change wake order yet. A follow-up may hand each freed buffer to the longest-waiting upload (wake only the oldest waiter) instead of waking everyone. That replaces the "wake all waiters" rule in this section, so this paragraph has to be accepted before the pool changes.
 
 Add one accessor:
 
@@ -448,8 +452,9 @@ A chunked request that fails must **not** receive the terminating zero-length ch
 ### 8.3 Limits to document
 
 - **A blocking or slow `Serialize` impl or `Drop` stalls every producer on its worker.** `Serialize` impls must not block, call `block_on`, or wait for another streaming body to progress. While such a worker is stalled, leases already queued to its bodies, even cancelled ones, stay checked out. This can also delay bodies on other workers that share the buffer pool.
-- **A body that stops being polled can pin one buffer** while its filled chunk waits in the reply channel, until it is polled again or dropped. Frames held by the consumer pin buffers too. If stalled bodies and frames hold every buffer in a shared pool, other bodies wait. Size shared pools for the expected concurrency, or use one-shot `to_body`.
+- **A body that stops being polled can pin one buffer** while its filled chunk waits in the reply channel, until it is polled again or dropped. Frames held by the consumer pin buffers too. If stalled bodies and frames hold every buffer in a shared pool, other bodies wait. Allow at least one buffer for each upload sharing a serializer. The default is 2, so a third concurrent upload can wait until another finishes (§7.2). [`http_body::Body::collect`](https://docs.rs/http-body/latest/http_body/trait.Body.html#method.collect) keeps every chunk, so collecting a body that needs more buffers than the pool has waits forever. Middleware or tests that buffer a whole request body can hang the same way. One-shot `to_body` uses its own pool.
 - **Per-body memory is outside the output-buffer bound.** Every body spawns its tasks (§5.3) when constructed, even if never polled, and allocates two channels (Tokio allocates a block of slots for each, whatever the capacity), the task bookkeeping and the moved `T`. This grows with the number of live bodies. One reviewer's prototype measured about **5.2 KiB per body** across 10,000 never-polled bodies, including a `T` of three `u64`s and a lazy `BufferPool` each; creating them took 23 ms on 4 workers. It has not been reproduced here, so treat it as an order of magnitude.
+- **`Drop` of `T` runs on the worker stack.** `LocalPoolHandle` starts ordinary threads and has no stack-size setting, so the stack is the platform default for a secondary thread, smaller than the main thread on some systems. A linked chain of boxed nodes that drops on an 8 MB main thread can overflow the worker and abort the process. Dropping the body without reading it is enough, because the value is dropped on the worker either way. Observed on one machine: debug crashed in a body at 20,000 levels (10,000 worked) while the main thread reached 60,000; release crashed in a body at 100,000 (60,000 worked) while the main thread reached 250,000 and crashed at 500,000. Document the limit. Do not build a custom worker pool to set the stack size unless a later spec says so.
 
 ---
 

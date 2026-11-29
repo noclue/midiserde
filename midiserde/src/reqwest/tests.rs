@@ -1,10 +1,10 @@
-//! Poll `JsonBody` directly so Miri can run these without tokio or sockets.
+//! Poll `JsonBody::detached` and its producer on one thread, so Miri can run
+//! these without a runtime.
 //!
 //! `cargo +nightly miri test -p midiserde --features reqwest --lib reqwest::`
 
 use std::borrow::Cow;
-use std::cell::Cell;
-use std::marker::PhantomPinned;
+use std::future::Future;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -15,36 +15,53 @@ use bytes::Bytes;
 use http_body::Body as _;
 use miniserde::ser::{Fragment, Seq, Serialize};
 
-use super::{BodySerializer, JsonBody, StreamError};
-use crate::{AssertSend, SendSerialize, Shared};
+use super::pool::BufferPool;
+use super::{JsonBody, StreamError};
+use crate::Shared;
 
-// `Waker::noop` is 1.85. This module is only built with the `reqwest` feature,
-// and reqwest 0.13 already requires that toolchain. The crate MSRV stays 1.78.
-#[allow(clippy::incompatible_msrv)]
-fn poll_frame<T>(body: &mut JsonBody<T>) -> Poll<Option<Result<Bytes, StreamError>>>
-where
-    T: SendSerialize + Send + Sync,
-{
+fn poll_body(body: &mut JsonBody) -> Poll<Option<Result<Bytes, StreamError>>> {
     let waker = Waker::noop();
     let mut cx = Context::from_waker(waker);
-    match Pin::new(body).poll_frame(&mut cx) {
+    match Pin::new(&mut *body).poll_frame(&mut cx) {
         Poll::Pending => Poll::Pending,
         Poll::Ready(None) => Poll::Ready(None),
-        Poll::Ready(Some(Ok(frame))) => Poll::Ready(Some(Ok(frame.into_data().expect("data frame")))),
+        Poll::Ready(Some(Ok(frame))) => {
+            Poll::Ready(Some(Ok(frame.into_data().expect("data frame"))))
+        }
         Poll::Ready(Some(Err(err))) => Poll::Ready(Some(Err(err))),
     }
 }
 
-fn drive<T>(body: &mut JsonBody<T>, buffer_size: usize) -> Result<Vec<u8>, StreamError>
-where
-    T: SendSerialize + Send + Sync,
-{
+fn poll_producer(producer: &mut Pin<Box<dyn Future<Output = ()>>>) -> Poll<()> {
+    let waker = Waker::noop();
+    let mut cx = Context::from_waker(waker);
+    producer.as_mut().poll(&mut cx)
+}
+
+/// Poll the body, then the producer, then the body. A no-op waker is never
+/// woken, so this order is what makes a chunk show up.
+fn drive(
+    body: &mut JsonBody,
+    producer: &mut Pin<Box<dyn Future<Output = ()>>>,
+    buffer_size: usize,
+) -> Result<Vec<u8>, StreamError> {
     let mut out = Vec::new();
     loop {
-        match poll_frame(body) {
-            Poll::Pending => panic!("buffer leaked: poll returned Pending with no frames held"),
+        if body.is_end_stream() {
+            assert!(matches!(poll_body(body), Poll::Ready(None)));
+            return Ok(out);
+        }
+        match poll_body(body) {
+            Poll::Ready(Some(Err(err))) => return Err(err),
+            Poll::Ready(None) => return Ok(out),
+            Poll::Ready(Some(Ok(_))) => panic!("a reply was waiting before the producer ran"),
+            Poll::Pending => {}
+        }
+        let _ = poll_producer(producer);
+        match poll_body(body) {
             Poll::Ready(None) => return Ok(out),
             Poll::Ready(Some(Err(err))) => return Err(err),
+            Poll::Pending => panic!("still pending after the producer ran"),
             Poll::Ready(Some(Ok(bytes))) => {
                 assert!(!bytes.is_empty());
                 let finished = body.is_end_stream();
@@ -53,7 +70,7 @@ where
                 }
                 out.extend_from_slice(&bytes);
                 if finished {
-                    assert!(matches!(poll_frame(body), Poll::Ready(None)));
+                    assert!(matches!(poll_body(body), Poll::Ready(None)));
                     return Ok(out);
                 }
             }
@@ -63,24 +80,22 @@ where
 
 fn assert_json<T>(value: T, buffer_size: usize)
 where
-    T: Serialize + SendSerialize + Send + Sync + Clone + 'static,
+    T: Serialize + Clone + 'static,
 {
     let expected = miniserde::json::to_string(&value);
-    let ser = BodySerializer::builder()
-        .buffer_count(2)
-        .buffer_size(buffer_size)
-        .build();
-    let mut body = ser.to_http_body(value.clone());
-    let got = drive(&mut body, buffer_size).unwrap();
+    let pool = BufferPool::eager(2, buffer_size);
+    let (mut body, mut producer) = JsonBody::detached(value.clone(), Arc::clone(&pool), None);
+    let got = drive(&mut body, &mut producer, buffer_size).unwrap();
     assert_eq!(got, expected.as_bytes());
     assert_eq!(super::serialized_len(&value), expected.len() as u64);
 
-    let mut sized = ser.to_sized_http_body(value);
+    let len = super::serialized_len(&value);
+    let (mut sized, mut sized_producer) = JsonBody::detached(value, pool, Some(len));
     assert_eq!(
         http_body::Body::size_hint(&sized).exact(),
         Some(expected.len() as u64)
     );
-    let got = drive(&mut sized, buffer_size).unwrap();
+    let got = drive(&mut sized, &mut sized_producer, buffer_size).unwrap();
     assert_eq!(got, expected.as_bytes());
     assert_eq!(http_body::Body::size_hint(&sized).exact(), Some(0));
 }
@@ -90,10 +105,9 @@ fn auto_traits() {
     fn send<T: Send>() {}
     fn sync<T: Sync>() {}
     fn unpin<T: Unpin>() {}
-    send::<JsonBody<u32>>();
-    sync::<JsonBody<u32>>();
-    sync::<JsonBody<Cell<u32>>>();
-    unpin::<JsonBody<PhantomPinned>>();
+    send::<JsonBody>();
+    sync::<JsonBody>();
+    unpin::<JsonBody>();
 }
 
 #[test]
@@ -106,66 +120,51 @@ fn one_byte_frames_match_miniserde() {
 }
 
 #[test]
-fn shared_arc_and_assert_send() {
+fn shared_arc() {
     let shared = Shared(Arc::new(vec![1u8, 2, 3]));
     assert_json(shared, 3);
-
-    struct Foreign(u32);
-    impl Serialize for Foreign {
-        fn begin(&self) -> Fragment<'_> {
-            Fragment::U64(u64::from(self.0))
-        }
-    }
-    let wrapped = unsafe { AssertSend::new(Foreign(9)) };
-    let expected = miniserde::json::to_string(&wrapped);
-    let ser = BodySerializer::new();
-    let mut body = ser.to_http_body(wrapped);
-    let got = drive(&mut body, 8).unwrap();
-    assert_eq!(got, expected.as_bytes());
 }
 
 #[test]
 fn drop_body_before_bytes_and_poll_after_end() {
-    let ser = BodySerializer::builder()
-        .buffer_count(1)
-        .buffer_size(1)
-        .build();
-    let mut body = ser.to_http_body("ok".to_owned());
-    let held = match poll_frame(&mut body) {
+    let pool = BufferPool::eager(1, 1);
+    let (mut body, mut producer) = JsonBody::detached("ok".to_owned(), Arc::clone(&pool), None);
+    assert!(matches!(poll_body(&mut body), Poll::Pending));
+    let _ = poll_producer(&mut producer);
+    let held = match poll_body(&mut body) {
         Poll::Ready(Some(Ok(bytes))) => bytes,
         other => panic!("expected a frame, got {other:?}"),
     };
     assert!(!body.is_end_stream());
     drop(body);
+    drop(producer);
     drop(held);
 
-    let mut done = ser.to_http_body(0u64);
-    let frame = match poll_frame(&mut done) {
+    let (mut done, mut done_producer) = JsonBody::detached(0u64, pool, None);
+    assert!(matches!(poll_body(&mut done), Poll::Pending));
+    let _ = poll_producer(&mut done_producer);
+    let frame = match poll_body(&mut done) {
         Poll::Ready(Some(Ok(bytes))) => bytes,
         other => panic!("expected the only frame, got {other:?}"),
     };
     assert!(done.is_end_stream());
     assert_eq!(&frame[..], b"0");
     // The only pool buffer is still inside `frame`.
-    assert!(matches!(poll_frame(&mut done), Poll::Ready(None)));
+    assert!(matches!(poll_body(&mut done), Poll::Ready(None)));
     drop(frame);
 }
 
-fn consume_body<T>(body: JsonBody<T>)
-where
-    T: SendSerialize + Send + Sync,
-{
+fn consume_body(body: JsonBody) {
     drop(body);
 }
 
 #[test]
 fn drop_body_by_value_after_one_poll() {
-    let ser = BodySerializer::builder()
-        .buffer_count(1)
-        .buffer_size(1)
-        .build();
-    let mut body = ser.to_http_body("ok".to_owned());
-    let held = match poll_frame(&mut body) {
+    let pool = BufferPool::eager(1, 1);
+    let (mut body, mut producer) = JsonBody::detached("ok".to_owned(), pool, None);
+    assert!(matches!(poll_body(&mut body), Poll::Pending));
+    let _ = poll_producer(&mut producer);
+    let held = match poll_body(&mut body) {
         Poll::Ready(Some(Ok(bytes))) => bytes,
         other => panic!("expected a frame, got {other:?}"),
     };
@@ -176,25 +175,27 @@ fn drop_body_by_value_after_one_poll() {
 
 #[test]
 fn woken_waiter_dropped_without_repoll() {
-    let ser = BodySerializer::builder()
-        .buffer_count(1)
-        .buffer_size(64)
-        .build();
-    let mut a = ser.to_http_body("alpha".to_owned());
-    let mut b = ser.to_http_body("beta".to_owned());
-    let mut c = ser.to_http_body("gamma".to_owned());
+    let pool = BufferPool::eager(1, 64);
+    let (mut a, mut a_producer) = JsonBody::detached("alpha".to_owned(), Arc::clone(&pool), None);
+    let (mut b, b_producer) = JsonBody::detached("beta".to_owned(), Arc::clone(&pool), None);
+    let (mut c, mut c_producer) = JsonBody::detached("gamma".to_owned(), Arc::clone(&pool), None);
 
-    let held = match poll_frame(&mut a) {
+    assert!(matches!(poll_body(&mut a), Poll::Pending));
+    let _ = poll_producer(&mut a_producer);
+    let held = match poll_body(&mut a) {
         Poll::Ready(Some(Ok(bytes))) => bytes,
         other => panic!("A should take the only buffer, got {other:?}"),
     };
-    assert!(matches!(poll_frame(&mut b), Poll::Pending));
-    assert!(matches!(poll_frame(&mut c), Poll::Pending));
-    assert!(ser.__pending_count() >= 2);
+    assert!(matches!(poll_body(&mut b), Poll::Pending));
+    assert!(matches!(poll_body(&mut c), Poll::Pending));
+    assert!(pool.pending_count() >= 2);
 
     drop(held);
     drop(b);
-    match poll_frame(&mut c) {
+    drop(b_producer);
+    assert!(matches!(poll_body(&mut c), Poll::Pending));
+    let _ = poll_producer(&mut c_producer);
+    match poll_body(&mut c) {
         Poll::Ready(Some(Ok(bytes))) => assert_eq!(&bytes[..], b"\"gamma\""),
         other => panic!("C should acquire the buffer after B is dropped, got {other:?}"),
     }
@@ -221,25 +222,41 @@ fn panic_returns_buffer_to_pool() {
             Fragment::Seq(Box::new(Iter { n: 0, val: 1 }))
         }
     }
-    unsafe impl SendSerialize for Boom {}
 
-    let ser = BodySerializer::builder()
-        .buffer_count(1)
-        .buffer_size(64)
-        .build();
-    let allocs = ser.__alloc_count();
-    let mut body = ser.to_http_body(Boom);
+    let pool = BufferPool::eager(1, 64);
+    let allocs = pool.alloc_count();
+    let (mut body, mut producer) = JsonBody::detached(Boom, Arc::clone(&pool), None);
+    assert!(matches!(poll_body(&mut body), Poll::Pending));
     let panicked = catch_unwind(AssertUnwindSafe(|| {
-        let _ = poll_frame(&mut body);
+        let _ = poll_producer(&mut producer);
     }));
     assert!(panicked.is_err());
+    drop(producer);
+    match poll_body(&mut body) {
+        Poll::Ready(Some(Err(StreamError::SerializerStopped))) => {}
+        other => panic!("expected SerializerStopped, got {other:?}"),
+    }
     assert!(body.is_end_stream());
-    assert!(matches!(poll_frame(&mut body), Poll::Ready(None)));
+    assert!(matches!(poll_body(&mut body), Poll::Ready(None)));
 
-    let mut next = ser.to_http_body(7u64);
-    let got = drive(&mut next, 64).unwrap();
+    let (mut next, mut next_producer) = JsonBody::detached(7u64, Arc::clone(&pool), None);
+    let got = drive(&mut next, &mut next_producer, 64).unwrap();
     assert_eq!(got, b"7");
-    assert_eq!(ser.__alloc_count(), allocs);
+    assert_eq!(pool.alloc_count(), allocs);
+}
+
+#[test]
+fn producer_dropped_early_stops_and_returns_the_buffer() {
+    let pool = BufferPool::eager(1, 8);
+    let (mut body, producer) = JsonBody::detached("hi".to_owned(), Arc::clone(&pool), None);
+    assert!(matches!(poll_body(&mut body), Poll::Pending));
+    drop(producer);
+    match poll_body(&mut body) {
+        Poll::Ready(Some(Err(StreamError::SerializerStopped))) => {}
+        other => panic!("expected SerializerStopped, got {other:?}"),
+    }
+    assert!(matches!(poll_body(&mut body), Poll::Ready(None)));
+    assert!(pool.acquire(pool.alloc_body_id(), Waker::noop()).is_some());
 }
 
 struct Flip {
@@ -256,51 +273,60 @@ impl Serialize for Flip {
     }
 }
 
-unsafe impl SendSerialize for Flip {}
+fn mismatch(buffer_size: usize, long: bool) -> (JsonBody, Pin<Box<dyn Future<Output = ()>>>, u64) {
+    let value = Flip {
+        long: AtomicBool::new(long),
+    };
+    let expected = super::serialized_len(&value);
+    let pool = BufferPool::eager(1, buffer_size);
+    let (body, producer) = JsonBody::detached(value, pool, Some(expected));
+    (body, producer, expected)
+}
 
 #[test]
 fn sized_length_mismatch_modes() {
-    let underflow = BodySerializer::builder()
-        .buffer_count(1)
-        .buffer_size(32)
-        .build();
-    let mut body = underflow.to_sized_http_body(Flip {
-        long: AtomicBool::new(true),
-    });
-    let err = drive(&mut body, 32).unwrap_err();
+    let (mut body, mut producer, expected) = mismatch(32, true);
+    let err = drive(&mut body, &mut producer, 32).unwrap_err();
     assert!(body.is_end_stream());
-    assert!(err.actual() < err.expected());
-    assert_eq!(err.expected(), 7);
-    assert_eq!(err.actual(), 4);
+    match err {
+        StreamError::LengthMismatch {
+            expected: got_expected,
+            actual,
+        } => {
+            assert!(actual < got_expected);
+            assert_eq!(got_expected, expected);
+            assert_eq!(expected, 7);
+            assert_eq!(actual, 4);
+        }
+        other => panic!("{other:?}"),
+    }
 
-    let overflow = BodySerializer::builder()
-        .buffer_count(1)
-        .buffer_size(32)
-        .build();
-    let mut body = overflow.to_sized_http_body(Flip {
-        long: AtomicBool::new(false),
-    });
-    let err = drive(&mut body, 32).unwrap_err();
-    assert!(err.actual() > err.expected());
-    assert_eq!(err.expected(), 4);
-    assert_eq!(err.actual(), 7);
+    let (mut body, mut producer, expected) = mismatch(32, false);
+    let err = drive(&mut body, &mut producer, 32).unwrap_err();
+    match err {
+        StreamError::LengthMismatch {
+            expected: got_expected,
+            actual,
+        } => {
+            assert!(actual > got_expected);
+            assert_eq!(got_expected, expected);
+            assert_eq!(expected, 4);
+            assert_eq!(actual, 7);
+        }
+        other => panic!("{other:?}"),
+    }
 
-    let boundary = BodySerializer::builder()
-        .buffer_count(1)
-        .buffer_size(4)
-        .build();
-    let mut body = boundary.to_sized_http_body(Flip {
-        long: AtomicBool::new(false),
-    });
-    match poll_frame(&mut body) {
-        Poll::Ready(Some(Err(err))) => {
-            assert_eq!(err.expected(), 4);
-            assert_eq!(err.actual(), 4);
+    let (mut body, mut producer, _) = mismatch(4, false);
+    let err = drive(&mut body, &mut producer, 4).unwrap_err();
+    match err {
+        StreamError::LengthMismatch { expected, actual } => {
+            assert_eq!(expected, 4);
+            assert_eq!(actual, 4);
             assert!(body.is_end_stream());
         }
         other => panic!("exact-boundary mismatch should fail on the first chunk, got {other:?}"),
     }
-    assert!(matches!(poll_frame(&mut body), Poll::Ready(None)));
+    assert!(matches!(poll_body(&mut body), Poll::Ready(None)));
 }
 
 #[test]
@@ -340,6 +366,13 @@ fn content_type_keeps_json_types_only() {
         "application/json"
     );
     assert_eq!(apply(Some("text/plain")), "application/json");
+    assert_eq!(apply(Some("+json")), "application/json");
+    assert_eq!(apply(Some("application/+json")), "application/json");
+    assert_eq!(
+        apply(Some("text/plain, application/x+json")),
+        "application/json"
+    );
+    assert_eq!(apply(Some("application/x+json")), "application/x+json");
 
     let mut headers = HeaderMap::new();
     headers.append(CONTENT_TYPE, HeaderValue::from_static("application/json"));
