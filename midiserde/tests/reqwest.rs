@@ -803,7 +803,7 @@ mod enabled {
     }
 
     #[tokio::test(flavor = "current_thread")]
-    async fn pool_reused_sequentially_and_concurrently() {
+    async fn one_serializer_serves_sequential_and_concurrent_requests() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}/", listener.local_addr().unwrap());
         let server = tokio::spawn(async move {
@@ -821,13 +821,15 @@ mod enabled {
             .buffer_count(2)
             .buffer_size(4096)
             .build();
-        assert_eq!(ser.__alloc_count(), 2);
+        assert_eq!(ser.__alloc_count(), 0);
         let http = client();
+        let mut expected = Vec::new();
         for i in 0..20 {
             let value = Msg {
                 code: i,
                 message: "seq".into(),
             };
+            expected.push(json::to_string(&value).into_bytes());
             http.post(&url)
                 .json_stream_with(value, &ser)
                 .send()
@@ -836,16 +838,18 @@ mod enabled {
                 .error_for_status()
                 .unwrap();
         }
+        let mut concurrent = Vec::new();
         let mut tasks = Vec::new();
         for i in 0..8 {
+            let value = Msg {
+                code: 100 + i,
+                message: "par".into(),
+            };
+            concurrent.push(json::to_string(&value).into_bytes());
             let http = http.clone();
             let url = url.clone();
             let ser = ser.clone();
             tasks.push(tokio::spawn(async move {
-                let value = Msg {
-                    code: 100 + i,
-                    message: "par".into(),
-                };
                 http.post(&url)
                     .json_stream_with(value, &ser)
                     .send()
@@ -858,13 +862,19 @@ mod enabled {
         for task in tasks {
             task.await.unwrap();
         }
-        let bodies = tokio::time::timeout(Duration::from_secs(5), server)
+        let mut bodies = tokio::time::timeout(Duration::from_secs(5), server)
             .await
             .expect("server timed out")
             .unwrap()
             .unwrap();
         assert_eq!(bodies.len(), 28);
-        assert_eq!(ser.__alloc_count(), 2);
+        // The sequential requests arrive in order. The concurrent ones may not.
+        assert_eq!(bodies[..20], expected[..]);
+        bodies[20..].sort();
+        concurrent.sort();
+        assert_eq!(bodies[20..], concurrent[..]);
+        // Each body fits one frame, so each allocates one buffer.
+        assert_eq!(ser.__alloc_count(), 28);
     }
 
     mod local_rc {
@@ -970,39 +980,6 @@ mod enabled {
         assert_eq!(drive(&mut body, 32 * 1024).unwrap(), expected.as_bytes());
     }
 
-    #[test]
-    fn stalled_bodies_leave_one_buffer_for_the_rest() {
-        const STALLED: usize = 3;
-        const OTHERS: usize = 8;
-        let ser = BodySerializer::builder()
-            .worker_count(1)
-            .buffer_count(STALLED + 1)
-            .buffer_size(8)
-            .build();
-        let payload = "x".repeat(64);
-        let mut held = Vec::new();
-        let mut stalled = Vec::new();
-        for _ in 0..STALLED {
-            let mut body = ser.to_http_body(payload.clone());
-            let frame = poll_frame(&mut body).expect("first frame").expect("frame");
-            let bytes = frame.into_data().unwrap();
-            assert_eq!(bytes.len(), 8);
-            held.push(bytes);
-            stalled.push(body);
-        }
-        for i in 0..OTHERS {
-            let mut body = ser.to_http_body(i);
-            let got = drive(&mut body, 8).unwrap();
-            assert_eq!(got, json::to_string(&i).into_bytes());
-        }
-        let expected = json::to_string(&payload);
-        for (mut body, first) in stalled.into_iter().zip(held) {
-            let mut got = first.to_vec();
-            got.extend(drive(&mut body, 8).unwrap());
-            assert_eq!(got, expected.as_bytes());
-        }
-    }
-
     /// Takes the first frame of `body` and returns its bytes, still holding
     /// the buffer.
     fn take_frame(body: &mut JsonBody) -> bytes::Bytes {
@@ -1019,7 +996,6 @@ mod enabled {
     }
 
     #[test]
-    #[ignore = "fails until M1"]
     fn held_frame_does_not_stall_another_body() {
         let ser = BodySerializer::builder()
             .worker_count(1)
@@ -1045,7 +1021,6 @@ mod enabled {
     }
 
     #[test]
-    #[ignore = "fails until M1"]
     fn many_stalled_bodies_do_not_delay_others() {
         const STALLED: usize = 3;
         const OTHERS: usize = 8;
@@ -1071,6 +1046,95 @@ mod enabled {
         for (body, held) in stalled {
             assert_eq!(finish_held(body, held, 8), expected);
         }
+    }
+
+    /// Polls once with `park` as the waker.
+    fn poll_with(
+        body: &mut JsonBody,
+        park: &Arc<Park>,
+    ) -> Poll<Option<Result<http_body::Frame<bytes::Bytes>, StreamError>>> {
+        let waker = Waker::from(Arc::clone(park));
+        Pin::new(body).poll_frame(&mut Context::from_waker(&waker))
+    }
+
+    #[test]
+    fn each_body_is_limited_to_buffer_count() {
+        const SIZE: usize = 8;
+        for count in [1, 2, 4] {
+            let ser = BodySerializer::builder()
+                .worker_count(1)
+                .buffer_count(count)
+                .buffer_size(SIZE)
+                .build();
+            let payload = "x".repeat((count + 1) * SIZE);
+            let expected = json::to_string(&payload).into_bytes();
+            let mut body = ser.to_http_body(payload);
+            let held: Vec<_> = (0..count).map(|_| take_frame(&mut body)).collect();
+            assert_eq!(ser.__alloc_count(), count);
+
+            let pending = ser.__pending_count();
+            let park = Arc::new(Park {
+                thread: thread::current(),
+                woke: AtomicBool::new(false),
+            });
+            assert!(poll_with(&mut body, &park).is_pending());
+            assert!(ser.__pending_count() > pending, "count {count}");
+            // Nothing is on its way that could finish this poll.
+            thread::sleep(Duration::from_millis(50));
+            assert!(!park.woke.load(Ordering::SeqCst), "count {count}");
+            assert!(poll_with(&mut body, &park).is_pending());
+            assert_eq!(ser.__alloc_count(), count);
+
+            let mut out: Vec<u8> = held.iter().flat_map(|frame| frame.to_vec()).collect();
+            let mut held = held.into_iter();
+            let first = held.next().unwrap();
+            park.woke.store(false, Ordering::SeqCst);
+            thread::spawn(move || drop(first)).join().unwrap();
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while !park.woke.load(Ordering::SeqCst) {
+                let now = Instant::now();
+                assert!(now < deadline, "dropping a frame did not wake the body");
+                thread::park_timeout(deadline - now);
+            }
+            drop(held);
+            out.extend(drive(&mut body, SIZE).unwrap());
+            assert_eq!(out, expected, "count {count}");
+            assert_eq!(ser.__alloc_count(), count);
+        }
+    }
+
+    #[test]
+    fn two_bodies_each_get_their_own_buffers() {
+        const SIZE: usize = 8;
+        for count in [1, 2, 4] {
+            let ser = BodySerializer::builder()
+                .worker_count(1)
+                .buffer_count(count)
+                .buffer_size(SIZE)
+                .build();
+            assert_eq!(ser.__alloc_count(), 0);
+            let payload = "x".repeat((count + 1) * SIZE);
+            let mut first = ser.to_http_body(payload.clone());
+            let mut second = ser.clone().to_http_body(payload);
+            let mut held = Vec::new();
+            for body in [&mut first, &mut second] {
+                held.extend((0..count).map(|_| take_frame(body)));
+            }
+            assert_eq!(ser.__alloc_count(), 2 * count);
+        }
+    }
+
+    /// A large `buffer_count` costs nothing until it is used. Building the
+    /// serializer alone would prove nothing, because it creates no pool.
+    #[test]
+    fn unbounded_buffer_count_reserves_nothing() {
+        let ser = BodySerializer::builder()
+            .worker_count(1)
+            .buffer_count(usize::MAX)
+            .buffer_size(8)
+            .build();
+        let mut body = ser.to_http_body("small".to_owned());
+        assert_eq!(drive(&mut body, 8).unwrap(), br#""small""#);
     }
 
     /// Strings whose iterator counts the elements it has yielded. The count
@@ -1117,7 +1181,6 @@ mod enabled {
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    #[ignore = "fails until M1"]
     async fn stalled_upload_does_not_block_another() {
         const ITEMS: usize = 50_000;
         const LIMIT: Duration = Duration::from_secs(10);

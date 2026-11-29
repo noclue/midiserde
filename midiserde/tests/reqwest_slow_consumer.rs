@@ -643,8 +643,9 @@ async fn fifty_mib_stream_keeps_a_flat_heap() {
         .timeout(Duration::from_secs(60))
         .build()
         .unwrap();
-    // One buffer: the body returns `Pending` before a frame exists, so hyper
-    // flushes each chunk before the next acquire unless the pool has no spare.
+    // One buffer per body: it returns `Pending` before a frame exists, so hyper
+    // flushes each chunk, and the body cannot acquire again until the
+    // transport has dropped the previous frame.
     let serializer = BodySerializer::builder()
         .worker_count(1)
         .buffer_count(1)

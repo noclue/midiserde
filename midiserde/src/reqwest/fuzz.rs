@@ -143,7 +143,7 @@ where
     let expected = json::to_string(&value);
     let len = serialized_len(&value);
     assert_eq!(len, expected.len() as u64);
-    let pool = BufferPool::eager(buffer_count, buffer_size);
+    let pool = BufferPool::lazy(buffer_count, buffer_size);
     let (mut body, mut producer) =
         JsonBody::detached(value, std::sync::Arc::clone(&pool), sized.then_some(len));
     let got = drive(
@@ -157,7 +157,12 @@ where
     assert_eq!(got, expected.as_bytes());
     drop(body);
     drop(producer);
-    assert_eq!(pool.alloc_count(), buffer_count);
+    // The driver holds frames until the pool is full, so every frame up to the
+    // limit needs its own buffer.
+    assert_eq!(
+        pool.alloc_count(),
+        expected.len().div_ceil(buffer_size).min(buffer_count)
+    );
     serde_json::from_slice::<serde_json::Value>(&got).unwrap_or_else(|err| {
         panic!(
             "serde_json rejected the stream ({err}): {}",

@@ -83,7 +83,7 @@ where
     T: Serialize + Clone + 'static,
 {
     let expected = miniserde::json::to_string(&value);
-    let pool = BufferPool::eager(2, buffer_size);
+    let pool = BufferPool::lazy(2, buffer_size);
     let (mut body, mut producer) = JsonBody::detached(value.clone(), Arc::clone(&pool), None);
     let got = drive(&mut body, &mut producer, buffer_size).unwrap();
     assert_eq!(got, expected.as_bytes());
@@ -127,7 +127,7 @@ fn shared_arc() {
 
 #[test]
 fn drop_body_before_bytes_and_poll_after_end() {
-    let pool = BufferPool::eager(1, 1);
+    let pool = BufferPool::lazy(1, 1);
     let (mut body, mut producer) = JsonBody::detached("ok".to_owned(), Arc::clone(&pool), None);
     assert!(matches!(poll_body(&mut body), Poll::Pending));
     let _ = poll_producer(&mut producer);
@@ -160,7 +160,7 @@ fn consume_body(body: JsonBody) {
 
 #[test]
 fn drop_body_by_value_after_one_poll() {
-    let pool = BufferPool::eager(1, 1);
+    let pool = BufferPool::lazy(1, 1);
     let (mut body, mut producer) = JsonBody::detached("ok".to_owned(), pool, None);
     assert!(matches!(poll_body(&mut body), Poll::Pending));
     let _ = poll_producer(&mut producer);
@@ -175,7 +175,7 @@ fn drop_body_by_value_after_one_poll() {
 
 #[test]
 fn woken_waiter_dropped_without_repoll() {
-    let pool = BufferPool::eager(1, 64);
+    let pool = BufferPool::lazy(1, 64);
     let (mut a, mut a_producer) = JsonBody::detached("alpha".to_owned(), Arc::clone(&pool), None);
     let (mut b, b_producer) = JsonBody::detached("beta".to_owned(), Arc::clone(&pool), None);
     let (mut c, mut c_producer) = JsonBody::detached("gamma".to_owned(), Arc::clone(&pool), None);
@@ -223,10 +223,12 @@ fn panic_returns_buffer_to_pool() {
         }
     }
 
-    let pool = BufferPool::eager(1, 64);
-    let allocs = pool.alloc_count();
+    let pool = BufferPool::lazy(1, 64);
     let (mut body, mut producer) = JsonBody::detached(Boom, Arc::clone(&pool), None);
     assert!(matches!(poll_body(&mut body), Poll::Pending));
+    // The first poll acquired, and so allocated, the buffer.
+    let allocs = pool.alloc_count();
+    assert_eq!(allocs, 1);
     let panicked = catch_unwind(AssertUnwindSafe(|| {
         let _ = poll_producer(&mut producer);
     }));
@@ -247,7 +249,7 @@ fn panic_returns_buffer_to_pool() {
 
 #[test]
 fn producer_dropped_early_stops_and_returns_the_buffer() {
-    let pool = BufferPool::eager(1, 8);
+    let pool = BufferPool::lazy(1, 8);
     let (mut body, producer) = JsonBody::detached("hi".to_owned(), Arc::clone(&pool), None);
     assert!(matches!(poll_body(&mut body), Poll::Pending));
     drop(producer);
@@ -278,7 +280,7 @@ fn mismatch(buffer_size: usize, long: bool) -> (JsonBody, Pin<Box<dyn Future<Out
         long: AtomicBool::new(long),
     };
     let expected = super::serialized_len(&value);
-    let pool = BufferPool::eager(1, buffer_size);
+    let pool = BufferPool::lazy(1, buffer_size);
     let (body, producer) = JsonBody::detached(value, pool, Some(expected));
     (body, producer, expected)
 }

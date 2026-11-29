@@ -1,8 +1,12 @@
 //! Drain `BodySerializer::to_http_body` and print throughput.
 //!
-//! One serializer per run, with 32 buffers of 32 KiB, so a run that reports
-//! `pending=0` never waited on the pool. Each body is a spawned task on a
-//! multi-thread runtime. A frame is dropped before the next poll.
+//! One serializer per run, allowing each body 32 buffers of 32 KiB. Each body
+//! is a spawned task on a multi-thread runtime. A frame is dropped before the
+//! next poll, so a body uses one buffer and never comes near that limit. A run
+//! that reports `pending=0` never waited for a buffer. The 32 is kept so that
+//! runs compare with earlier ones, where the serializer's bodies shared one
+//! pool and 32 stopped it from being a bottleneck. This harness measures
+//! handoff and allocation cost, not how a transport uses several buffers.
 //!
 //! The `small` run measures many short bodies: 10,000 of 1 KiB, split among 16
 //! tasks that each build and drain one body at a time. It also reports heap
@@ -11,7 +15,7 @@
 //! allocation of its new size. The counter is installed for every run.
 //!
 //! `STREAM_WORKERS`, when set to an integer, is `BodySerializerBuilder::worker_count`.
-//! Unset uses the process-wide shared pool.
+//! Unset uses the process-wide shared worker pool.
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::future::poll_fn;

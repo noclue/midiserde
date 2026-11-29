@@ -90,10 +90,11 @@ use std::fmt;
 
 pub use crate::Shared;
 
-/// Buffers kept in a [`BodySerializer`] built with [`BodySerializer::new`].
+/// The most output buffers each body may allocate, for the one-shot functions
+/// and by default for a [`BodySerializer`].
 pub const DEFAULT_BUFFER_COUNT: usize = 2;
 
-/// Bytes reserved for each buffer in that pool.
+/// Bytes reserved for each of those buffers.
 pub const DEFAULT_BUFFER_SIZE: usize = 32 * 1024;
 
 /// Cap on the process-wide shared worker pool.
@@ -191,17 +192,24 @@ where
     ))
 }
 
-/// Reusable, shareable pool of JSON output buffers.
+/// Reusable, shareable settings and worker threads for streaming bodies.
+///
+/// It holds no output buffers: each body it builds has its own. Clones share
+/// the settings and the workers.
 #[derive(Clone)]
 pub struct BodySerializer {
-    pool: std::sync::Arc<pool::BufferPool>,
+    buffer_count: usize,
+    buffer_size: usize,
+    /// Test counters only.
+    stats: std::sync::Arc<pool::Stats>,
     workers: tokio_util::task::LocalPoolHandle,
 }
 
 impl fmt::Debug for BodySerializer {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("BodySerializer")
-            .field("buffer_size", &self.pool.buffer_size)
+            .field("buffer_count", &self.buffer_count)
+            .field("buffer_size", &self.buffer_size)
             .field("pending_count", &self.__pending_count())
             .field("alloc_count", &self.__alloc_count())
             .finish_non_exhaustive()
@@ -216,7 +224,9 @@ impl Default for BodySerializer {
 }
 
 impl BodySerializer {
-    /// Eagerly allocates [`DEFAULT_BUFFER_COUNT`] buffers of [`DEFAULT_BUFFER_SIZE`].
+    /// Each body may allocate up to [`DEFAULT_BUFFER_COUNT`] buffers of
+    /// [`DEFAULT_BUFFER_SIZE`]. No buffers are allocated here. Resolving the
+    /// worker pool can block the caller while its threads start.
     ///
     /// # Panics
     ///
@@ -234,7 +244,7 @@ impl BodySerializer {
         }
     }
 
-    /// Stream `value` using this pool.
+    /// Stream `value` using these settings and workers.
     pub fn to_body<T>(&self, value: T) -> reqwest::Body
     where
         T: miniserde::Serialize + Send + 'static,
@@ -255,12 +265,7 @@ impl BodySerializer {
     where
         T: miniserde::Serialize + Send + 'static,
     {
-        JsonBody::spawn(
-            value,
-            std::sync::Arc::clone(&self.pool),
-            None,
-            self.workers.clone(),
-        )
+        JsonBody::spawn(value, self.new_pool(), None, self.workers.clone())
     }
 
     /// Like [`Self::to_http_body`], with an exact size hint and a runtime length check.
@@ -269,24 +274,31 @@ impl BodySerializer {
         T: miniserde::Serialize + Send + 'static,
     {
         let len = serialized_len(&value);
-        JsonBody::spawn(
-            value,
-            std::sync::Arc::clone(&self.pool),
-            Some(len),
-            self.workers.clone(),
-        )
+        JsonBody::spawn(value, self.new_pool(), Some(len), self.workers.clone())
     }
 
-    /// Times a buffer acquire returned `Pending`.
+    /// Times a buffer acquire returned `Pending`: a running total over every
+    /// body built by this serializer and its clones.
     #[doc(hidden)]
     pub fn __pending_count(&self) -> usize {
-        self.pool.pending_count()
+        self.stats.pending()
     }
 
-    /// Heap buffers created for this pool.
+    /// Buffers ever allocated: a running total over every body built by this
+    /// serializer and its clones. It is not a count of live buffers, and it
+    /// never goes down.
     #[doc(hidden)]
     pub fn __alloc_count(&self) -> usize {
-        self.pool.alloc_count()
+        self.stats.alloc()
+    }
+
+    /// The buffer pool for one body. No two bodies share one.
+    fn new_pool(&self) -> std::sync::Arc<pool::BufferPool> {
+        pool::BufferPool::lazy_with_stats(
+            self.buffer_count,
+            self.buffer_size,
+            std::sync::Arc::clone(&self.stats),
+        )
     }
 }
 
@@ -299,7 +311,9 @@ pub struct BodySerializerBuilder {
 }
 
 impl BodySerializerBuilder {
-    /// Number of buffers in the pool. [`BodySerializerBuilder::build`] panics if this is `0`.
+    /// The most output buffers each body may allocate. A body allocates one
+    /// only when it needs it and has none free, and reuses them for its whole
+    /// stream. [`BodySerializerBuilder::build`] panics if this is `0`.
     pub fn buffer_count(mut self, count: usize) -> Self {
         self.buffer_count = count;
         self
@@ -327,7 +341,10 @@ impl BodySerializerBuilder {
         self
     }
 
-    /// Allocate `buffer_count` buffers of `buffer_size` bytes.
+    /// Create the serializer. No buffers are allocated here: each body
+    /// allocates up to `buffer_count` buffers of `buffer_size` bytes as it
+    /// needs them. Resolving the worker pool can block the caller while its
+    /// threads start.
     ///
     /// # Panics
     ///
@@ -345,7 +362,9 @@ impl BodySerializerBuilder {
             None => worker::shared_workers(),
         };
         BodySerializer {
-            pool: pool::BufferPool::eager(self.buffer_count, self.buffer_size),
+            buffer_count: self.buffer_count,
+            buffer_size: self.buffer_size,
+            stats: std::sync::Arc::default(),
             workers,
         }
     }

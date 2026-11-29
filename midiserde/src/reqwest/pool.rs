@@ -1,10 +1,14 @@
-//! Fixed pool of reusable output buffers.
+//! One body's bounded pool of reusable output buffers.
+//!
+//! Each body has its own pool, so no body waits for a buffer that another body,
+//! or another body's frames, holds. The pool lives in an [`Arc`]: a
+//! [`ChunkLease`] returns its buffer from whichever thread drops it, and a
+//! frame may outlive its body. The pool and its buffers are freed when the
+//! body and all its leases are gone.
 //!
 //! Dropping a [`ChunkLease`] returns its `Vec` to the pool and wakes every
-//! body waiting on a buffer. Waking happens after the mutex is released.
-//! With `W` bodies sharing one pool, each returned chunk wakes up to `W`
-//! tasks (`O(W²)` wakeups across a burst). That is negligible at the pool
-//! sizes this type is built for.
+//! waiter. Waking happens after the mutex is released. The pool still supports
+//! several waiters, but only one body now uses each pool.
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -14,7 +18,7 @@ use std::task::Waker;
 struct PoolState {
     /// `(buffer, capacity at allocation)`.
     free: Vec<(Vec<u8>, usize)>,
-    /// Buffers not yet created. `0` for an eager [`super::BodySerializer`].
+    /// Buffers not yet created.
     unallocated: usize,
     waiters: VecDeque<(u64, Waker)>,
 }
@@ -23,8 +27,27 @@ pub(crate) struct BufferPool {
     pub(crate) buffer_size: usize,
     state: Mutex<PoolState>,
     next_body_id: AtomicU64,
-    pending_count: AtomicUsize,
-    alloc_count: AtomicUsize,
+    stats: Arc<Stats>,
+}
+
+/// Running totals for tests. A [`super::BodySerializer`] and its clones share
+/// one across the pools of all their bodies.
+#[derive(Default)]
+pub(crate) struct Stats {
+    pending: AtomicUsize,
+    alloc: AtomicUsize,
+}
+
+impl Stats {
+    /// Calls to [`BufferPool::acquire`] that returned `None`.
+    pub(crate) fn pending(&self) -> usize {
+        self.pending.load(Ordering::Relaxed)
+    }
+
+    /// Buffers ever allocated. Not a count of live buffers.
+    pub(crate) fn alloc(&self) -> usize {
+        self.alloc.load(Ordering::Relaxed)
+    }
 }
 
 pub(crate) struct ChunkLease {
@@ -34,34 +57,24 @@ pub(crate) struct ChunkLease {
 }
 
 impl BufferPool {
-    pub(crate) fn eager(buffer_count: usize, buffer_size: usize) -> Arc<Self> {
-        Self::create(buffer_count, buffer_size, true)
+    /// A pool with its own new [`Stats`].
+    pub(crate) fn lazy(count: usize, size: usize) -> Arc<Self> {
+        Self::lazy_with_stats(count, size, Arc::default())
     }
 
-    pub(crate) fn lazy(buffer_count: usize, buffer_size: usize) -> Arc<Self> {
-        Self::create(buffer_count, buffer_size, false)
-    }
-
-    fn create(buffer_count: usize, buffer_size: usize, eager: bool) -> Arc<Self> {
-        let mut free = Vec::with_capacity(buffer_count);
-        let (unallocated, alloc_count) = if eager {
-            for _ in 0..buffer_count {
-                free.push(allocated_buffer(buffer_size));
-            }
-            (0, buffer_count)
-        } else {
-            (buffer_count, 0)
-        };
+    /// A pool that adds to `stats`. It allocates nothing until a buffer is
+    /// acquired. The free list starts empty, so a large `count` costs nothing
+    /// before it is used.
+    pub(crate) fn lazy_with_stats(count: usize, size: usize, stats: Arc<Stats>) -> Arc<Self> {
         Arc::new(Self {
-            buffer_size,
+            buffer_size: size,
             state: Mutex::new(PoolState {
-                free,
-                unallocated,
+                free: Vec::new(),
+                unallocated: count,
                 waiters: VecDeque::new(),
             }),
             next_body_id: AtomicU64::new(1),
-            pending_count: AtomicUsize::new(0),
-            alloc_count: AtomicUsize::new(alloc_count),
+            stats,
         })
     }
 
@@ -69,12 +82,14 @@ impl BufferPool {
         self.next_body_id.fetch_add(1, Ordering::Relaxed)
     }
 
+    #[cfg(test)]
     pub(crate) fn pending_count(&self) -> usize {
-        self.pending_count.load(Ordering::Relaxed)
+        self.stats.pending()
     }
 
+    #[cfg(test)]
     pub(crate) fn alloc_count(&self) -> usize {
-        self.alloc_count.load(Ordering::Relaxed)
+        self.stats.alloc()
     }
 
     fn lock(&self) -> MutexGuard<'_, PoolState> {
@@ -97,7 +112,7 @@ impl BufferPool {
             state.waiters.retain(|(id, _)| *id != body_id);
             drop(state);
             // Allocate outside the lock. OOM aborts; nothing to roll back.
-            self.alloc_count.fetch_add(1, Ordering::Relaxed);
+            self.stats.alloc.fetch_add(1, Ordering::Relaxed);
             let (buf, initial_cap) = allocated_buffer(self.buffer_size);
             return Some(ChunkLease {
                 buf,
@@ -110,7 +125,7 @@ impl BufferPool {
         } else {
             state.waiters.push_back((body_id, waker.clone()));
         }
-        self.pending_count.fetch_add(1, Ordering::Relaxed);
+        self.stats.pending.fetch_add(1, Ordering::Relaxed);
         None
     }
 
@@ -224,7 +239,7 @@ mod tests {
 
     #[test]
     fn panicking_waker_does_not_strand_the_others() {
-        let pool = BufferPool::eager(1, 8);
+        let pool = BufferPool::lazy(1, 8);
         let holder = pool.alloc_body_id();
         let first = pool.alloc_body_id();
         let second = pool.alloc_body_id();

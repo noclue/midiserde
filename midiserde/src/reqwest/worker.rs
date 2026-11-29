@@ -105,7 +105,7 @@ mod tests {
     /// Drive `produce` until it finishes. The caller owns both channel ends
     /// that a body would own.
     fn drain<T: Serialize>(value: T, buffer_size: usize) -> Vec<u8> {
-        let pool = BufferPool::eager(2, buffer_size);
+        let pool = BufferPool::lazy(2, buffer_size);
         let (jobs_tx, jobs_rx) = mpsc::channel(1);
         let (replies_tx, mut replies_rx) = mpsc::channel(1);
         let mut producer = Box::pin(produce(value, jobs_rx, replies_tx));
@@ -138,7 +138,7 @@ mod tests {
 
     #[test]
     fn producer_yields_after_non_final_chunk() {
-        let pool = BufferPool::eager(1, 8);
+        let pool = BufferPool::lazy(1, 8);
         let (jobs_tx, jobs_rx) = mpsc::channel(1);
         let (replies_tx, mut replies_rx) = mpsc::channel(1);
         let mut producer = Box::pin(produce(
@@ -270,7 +270,7 @@ mod tests {
     }
 
     fn cancel_at(bytes_done: usize, drop_producer_first: bool) {
-        let pool = BufferPool::eager(2, 1);
+        let pool = BufferPool::lazy(2, 1);
         let (jobs_tx, jobs_rx) = mpsc::channel(1);
         let (replies_tx, mut replies_rx) = mpsc::channel(1);
         let mut producer = Box::pin(produce(pit(40), jobs_rx, replies_tx));
@@ -326,7 +326,7 @@ mod tests {
 
     #[test]
     fn queued_job_is_not_serialized_after_the_body_is_gone() {
-        let pool = BufferPool::eager(1, 8);
+        let pool = BufferPool::lazy(1, 8);
         let (jobs_tx, jobs_rx) = mpsc::channel(1);
         let (replies_tx, replies_rx) = mpsc::channel(1);
         let touched = Rc::new(Cell::new(false));
