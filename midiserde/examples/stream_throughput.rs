@@ -4,11 +4,19 @@
 //! `pending=0` never waited on the pool. Each body is a spawned task on a
 //! multi-thread runtime. A frame is dropped before the next poll.
 //!
+//! The `small` run measures many short bodies: 10,000 of 1 KiB, split among 16
+//! tasks that each build and drain one body at a time. It also reports heap
+//! allocations and bytes requested per body, counted from the first spawn to
+//! the last join by the global allocator below. A `realloc` counts as one
+//! allocation of its new size. The counter is installed for every run.
+//!
 //! `STREAM_WORKERS`, when set to an integer, is `BodySerializerBuilder::worker_count`.
 //! Unset uses the process-wide shared pool.
 
+use std::alloc::{GlobalAlloc, Layout, System};
 use std::future::poll_fn;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
@@ -19,6 +27,45 @@ const BUFFER_COUNT: usize = 32;
 const BUFFER_SIZE: usize = 32 * 1024;
 const TARGET_BYTES: u64 = 50 * 1024 * 1024;
 const STRING_LEN: usize = 1024;
+const SMALL_BODIES: usize = 10_000;
+const SMALL_TASKS: usize = 16;
+/// `["` + this many bytes + `"]` is 1,024 bytes of JSON.
+const SMALL_STRING_LEN: usize = 1020;
+
+struct CountingAllocator;
+
+static ALLOCATIONS: AtomicU64 = AtomicU64::new(0);
+static REQUESTED_BYTES: AtomicU64 = AtomicU64::new(0);
+
+fn count_allocation(size: usize) {
+    ALLOCATIONS.fetch_add(1, Ordering::Relaxed);
+    REQUESTED_BYTES.fetch_add(size as u64, Ordering::Relaxed);
+}
+
+// SAFETY: every method forwards its arguments unchanged to `System`.
+unsafe impl GlobalAlloc for CountingAllocator {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        count_allocation(layout.size());
+        unsafe { System.alloc(layout) }
+    }
+
+    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+        count_allocation(layout.size());
+        unsafe { System.alloc_zeroed(layout) }
+    }
+
+    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+        count_allocation(new_size);
+        unsafe { System.realloc(ptr, layout, new_size) }
+    }
+
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        unsafe { System.dealloc(ptr, layout) }
+    }
+}
+
+#[global_allocator]
+static ALLOC: CountingAllocator = CountingAllocator;
 
 // Concrete payload types only, so this example compiles against both the
 // earlier method bound and `Serialize + Send`.
@@ -112,7 +159,61 @@ fn main() {
         measure!("numbers", "single", vec![numbers]).await;
         measure!("numbers", "equal", equal_numbers).await;
         measure!("numbers", "mixed", mixed_numbers).await;
+        measure_small().await;
     });
+}
+
+/// Many short bodies, with at most `SMALL_TASKS` in flight. Not `measure!`,
+/// which spawns every body at once.
+async fn measure_small() {
+    let mut lists: Vec<Vec<Vec<String>>> = (0..SMALL_TASKS)
+        .map(|_| Vec::with_capacity(SMALL_BODIES / SMALL_TASKS))
+        .collect();
+    for index in 0..SMALL_BODIES {
+        lists[index % SMALL_TASKS].push(vec!["a".repeat(SMALL_STRING_LEN)]);
+    }
+    let expected: u64 = lists.iter().flatten().map(serialized_len).sum();
+    let serializer = fresh_serializer();
+    let mut tasks = Vec::with_capacity(SMALL_TASKS);
+
+    let allocations_start = ALLOCATIONS.load(Ordering::Relaxed);
+    let requested_start = REQUESTED_BYTES.load(Ordering::Relaxed);
+    let wall_start = Instant::now();
+    for payloads in lists {
+        let serializer = serializer.clone();
+        tasks.push(tokio::spawn(async move {
+            let mut total = 0u64;
+            for payload in payloads {
+                total += drain(serializer.to_http_body(payload)).await;
+            }
+            total
+        }));
+    }
+    let mut total = 0u64;
+    for task in tasks {
+        total += task.await.expect("consumer task");
+    }
+    let wall = wall_start.elapsed();
+    let allocations = ALLOCATIONS.load(Ordering::Relaxed) - allocations_start;
+    let requested = REQUESTED_BYTES.load(Ordering::Relaxed) - requested_start;
+
+    let pending = serializer.__pending_count();
+    assert_eq!(total, expected, "small drained a different length");
+    assert_eq!(
+        pending, 0,
+        "small waited for a buffer ({pending} acquires returned Pending)"
+    );
+    let bodies = SMALL_BODIES as f64;
+    println!(
+        "stream kind=strings shape=small bodies={SMALL_BODIES} bytes={total} wall_ms={:.3} \
+         bodies_s={:.0} mib_s={:.2} pending={pending} allocs_per_body={:.2} \
+         requested_bytes_per_body={:.0}",
+        wall.as_secs_f64() * 1000.0,
+        bodies / wall.as_secs_f64(),
+        mib_per_sec(total, wall),
+        allocations as f64 / bodies,
+        requested as f64 / bodies,
+    );
 }
 
 fn fresh_serializer() -> BodySerializer {

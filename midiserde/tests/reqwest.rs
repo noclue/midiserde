@@ -14,7 +14,7 @@ mod enabled {
     use std::io;
     use std::marker::PhantomData;
     use std::pin::Pin;
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::Arc;
     use std::task::{Context, Poll, Wake, Waker};
     use std::thread;
@@ -1000,6 +1000,197 @@ mod enabled {
             let mut got = first.to_vec();
             got.extend(drive(&mut body, 8).unwrap());
             assert_eq!(got, expected.as_bytes());
+        }
+    }
+
+    /// Takes the first frame of `body` and returns its bytes, still holding
+    /// the buffer.
+    fn take_frame(body: &mut JsonBody) -> bytes::Bytes {
+        let frame = poll_frame(body).expect("first frame").expect("frame");
+        frame.into_data().unwrap()
+    }
+
+    /// Releases `held`, then drains the rest of `body` and returns all of it.
+    fn finish_held(mut body: JsonBody, held: bytes::Bytes, buffer_size: usize) -> Vec<u8> {
+        let mut out = held.to_vec();
+        drop(held);
+        out.extend(drive(&mut body, buffer_size).unwrap());
+        out
+    }
+
+    #[test]
+    #[ignore = "fails until M1"]
+    fn held_frame_does_not_stall_another_body() {
+        let ser = BodySerializer::builder()
+            .worker_count(1)
+            .buffer_count(1)
+            .buffer_size(8)
+            .build();
+        let first = "a".repeat(64);
+        let second = "b".repeat(64);
+        let mut a = ser.to_http_body(first.clone());
+        let held = take_frame(&mut a);
+        assert_eq!(held.len(), 8);
+
+        let mut b = ser.clone().to_http_body(second.clone());
+        assert_eq!(
+            drive(&mut b, 8).unwrap(),
+            json::to_string(&second).into_bytes()
+        );
+
+        assert_eq!(
+            finish_held(a, held, 8),
+            json::to_string(&first).into_bytes()
+        );
+    }
+
+    #[test]
+    #[ignore = "fails until M1"]
+    fn many_stalled_bodies_do_not_delay_others() {
+        const STALLED: usize = 3;
+        const OTHERS: usize = 8;
+        let ser = BodySerializer::builder()
+            .worker_count(1)
+            .buffer_count(1)
+            .buffer_size(8)
+            .build();
+        let payload = "x".repeat(64);
+        let mut stalled = Vec::new();
+        for _ in 0..STALLED {
+            let mut body = ser.to_http_body(payload.clone());
+            let held = take_frame(&mut body);
+            assert_eq!(held.len(), 8);
+            stalled.push((body, held));
+        }
+        for i in 0..OTHERS {
+            let mut body = ser.to_http_body(i);
+            let got = drive(&mut body, 8).unwrap();
+            assert_eq!(got, json::to_string(&i).into_bytes());
+        }
+        let expected = json::to_string(&payload).into_bytes();
+        for (body, held) in stalled {
+            assert_eq!(finish_held(body, held, 8), expected);
+        }
+    }
+
+    /// Strings whose iterator counts the elements it has yielded. The count
+    /// also shows when the value is dropped: its `Arc` loses a reference.
+    struct Counted {
+        items: Vec<String>,
+        yielded: Arc<AtomicUsize>,
+    }
+
+    impl Serialize for Counted {
+        fn begin(&self) -> Fragment<'_> {
+            struct Iter<'a> {
+                items: std::slice::Iter<'a, String>,
+                yielded: &'a AtomicUsize,
+            }
+            impl Seq for Iter<'_> {
+                fn next(&mut self) -> Option<&dyn Serialize> {
+                    let item = self.items.next()?;
+                    self.yielded.fetch_add(1, Ordering::SeqCst);
+                    Some(item)
+                }
+            }
+            Fragment::Seq(Box::new(Iter {
+                items: self.items.iter(),
+                yielded: &self.yielded,
+            }))
+        }
+    }
+
+    /// Waits until `count` is above zero and has not changed for 500 ms.
+    async fn wait_for_stall(count: &AtomicUsize) -> usize {
+        let mut last = count.load(Ordering::SeqCst);
+        let mut since = Instant::now();
+        loop {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            let now = count.load(Ordering::SeqCst);
+            if now != last {
+                last = now;
+                since = Instant::now();
+            } else if now > 0 && since.elapsed() >= Duration::from_millis(500) {
+                return now;
+            }
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "fails until M1"]
+    async fn stalled_upload_does_not_block_another() {
+        const ITEMS: usize = 50_000;
+        const LIMIT: Duration = Duration::from_secs(10);
+        // Sockets and tasks stay in locals of the test, so a panic closes the
+        // sockets and drops the runtime.
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        // No timeout: one would end the first upload and free its buffers.
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let ser = BodySerializer::builder().buffer_count(2).build();
+
+        let yielded = Arc::new(AtomicUsize::new(0));
+        let value = Counted {
+            items: vec!["a".repeat(1000); ITEMS],
+            yielded: Arc::clone(&yielded),
+        };
+        let a_task = tokio::spawn(client.post(&url).body(ser.to_body(value)).send());
+        // Accepted before B starts, so this is A's. It is never read.
+        let (a_sock, _) = tokio::time::timeout(LIMIT, listener.accept())
+            .await
+            .expect("A did not connect")
+            .unwrap();
+        let stalled_at = tokio::time::timeout(LIMIT, wait_for_stall(&yielded))
+            .await
+            .expect("A did not stall");
+        assert!(
+            stalled_at < ITEMS,
+            "A produced every element, so it never stalled"
+        );
+
+        let b_value = vec!["b".repeat(1000); 1000];
+        let expected = json::to_string(&b_value);
+        let deadline = tokio::time::Instant::now() + LIMIT;
+        let b_task = tokio::spawn(client.post(&url).body(ser.to_body(b_value)).send());
+        let (mut b_sock, _) = tokio::time::timeout_at(deadline, listener.accept())
+            .await
+            .expect("B did not connect")
+            .unwrap();
+        let request = tokio::time::timeout_at(deadline, read_http(&mut b_sock))
+            .await
+            .expect("B's body did not arrive: it cannot progress while A is stalled")
+            .unwrap();
+        assert!(
+            request.body == expected.as_bytes(),
+            "B's body differs: got {} bytes, want {}",
+            request.body.len(),
+            expected.len()
+        );
+        respond(&mut b_sock).await.unwrap();
+        tokio::time::timeout_at(deadline, b_task)
+            .await
+            .expect("B's request did not finish")
+            .unwrap()
+            .unwrap()
+            .error_for_status()
+            .unwrap();
+
+        assert!(!a_task.is_finished(), "A's request ended while stalled");
+        assert_eq!(yielded.load(Ordering::SeqCst), stalled_at, "A moved");
+
+        drop(a_sock);
+        let deadline = tokio::time::Instant::now() + LIMIT;
+        let a_result = tokio::time::timeout_at(deadline, a_task)
+            .await
+            .expect("A's request did not end after its socket closed")
+            .unwrap();
+        assert!(a_result.is_err(), "A's request must fail");
+        while Arc::strong_count(&yielded) != 1 {
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "A's value was not dropped"
+            );
+            tokio::time::sleep(Duration::from_millis(1)).await;
         }
     }
 
