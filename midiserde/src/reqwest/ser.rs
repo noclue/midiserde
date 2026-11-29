@@ -1,13 +1,6 @@
 // Adapted from miniserde (`src/json/ser.rs` and `src/careful.rs`) by David Tolnay,
 // licensed under Apache-2.0 OR MIT. The resumable sink is original.
 
-// Browser and `none` targets only call `to_string`. The chunk sink, spill
-// buffer, and their helpers exist for the native streaming body.
-#![cfg_attr(
-    all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none")),
-    allow(dead_code)
-)]
-
 use miniserde::ser::{Fragment, Map, Seq, Serialize};
 use std::borrow::Cow;
 use std::mem;
@@ -34,13 +27,8 @@ macro_rules! extend_lifetime_impl {
 
 /// Serialize `value` to a JSON string.
 ///
-/// Used by unit tests and the `wasm32` fallback. Streaming bodies do not build
-/// this string. On native targets the function is only referenced from tests
-/// and the wasm cfg, so the non-test native build treats it as unused.
-#[cfg_attr(
-    not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))),
-    allow(dead_code)
-)]
+/// Used by unit tests. Streaming bodies do not build this string.
+#[cfg(test)]
 pub(crate) fn to_string<T>(value: &T) -> String
 where
     T: ?Sized + Serialize,
@@ -251,12 +239,10 @@ impl Sink for CountingSink {
     }
 }
 
-#[cfg_attr(
-    not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))),
-    allow(dead_code)
-)]
+#[cfg(test)]
 struct StringSink(String);
 
+#[cfg(test)]
 impl Sink for StringSink {
     fn is_full(&self) -> bool {
         false
@@ -275,10 +261,7 @@ impl Sink for StringSink {
     }
 }
 
-#[cfg_attr(
-    not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))),
-    allow(dead_code)
-)]
+#[cfg(test)]
 fn push_utf8(out: &mut String, bytes: &[u8]) {
     // `write_small` emits ASCII. `write_unescaped` emits a slice of a `str`
     // cut only on ASCII escapes, which is a UTF-8 boundary.

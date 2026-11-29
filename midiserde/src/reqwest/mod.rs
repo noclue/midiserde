@@ -1,4 +1,4 @@
-//! Streaming JSON serialization for [`reqwest::Body`](::reqwest::Body).
+//! Streaming JSON serialization for [`reqwest::Body`].
 //!
 //! Requires the `reqwest` feature and Rust 1.85. Any
 //! [`Serialize`](miniserde::Serialize) `+ Send + 'static` value can be streamed.
@@ -55,11 +55,6 @@
 //! `fork()`: the child does not have the worker threads, and a body can stay
 //! pending.
 //!
-//! On `wasm32` (browser or `none`), `reqwest::Body` has no streaming wrapper.
-//! [`to_body`], [`to_sized_body`], and [`RequestBuilderExt`] then buffer the
-//! JSON with [`reqwest::Body::from`] and `Content-Length`. [`BodySerializer`]
-//! is a config stub there; [`BodySerializer::__pending_count`] returns `0`.
-//!
 //! # Framing
 //!
 //! [`to_body`] / [`RequestBuilderExt::json_stream`] omit an upfront length, so
@@ -85,14 +80,10 @@
 
 mod ser;
 
-#[cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))]
 mod body;
-#[cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))]
 mod pool;
-#[cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))]
 mod worker;
 
-#[cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))]
 pub use self::body::JsonBody;
 
 use std::fmt;
@@ -171,15 +162,8 @@ pub fn to_body<T>(value: T) -> reqwest::Body
 where
     T: miniserde::Serialize + Send + 'static,
 {
-    #[cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))]
-    {
-        let pool = pool::BufferPool::lazy(DEFAULT_BUFFER_COUNT, DEFAULT_BUFFER_SIZE);
-        reqwest::Body::wrap(JsonBody::spawn(value, pool, None, worker::shared_workers()))
-    }
-    #[cfg(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none")))]
-    {
-        reqwest::Body::from(ser::to_string(&value))
-    }
+    let pool = pool::BufferPool::lazy(DEFAULT_BUFFER_COUNT, DEFAULT_BUFFER_SIZE);
+    reqwest::Body::wrap(JsonBody::spawn(value, pool, None, worker::shared_workers()))
 }
 
 /// Like [`to_body`], but sets `Content-Length` from an upfront [`serialized_len`] pass.
@@ -197,45 +181,23 @@ pub fn to_sized_body<T>(value: T) -> reqwest::Body
 where
     T: miniserde::Serialize + Send + 'static,
 {
-    #[cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))]
-    {
-        let len = serialized_len(&value);
-        let pool = pool::BufferPool::lazy(DEFAULT_BUFFER_COUNT, DEFAULT_BUFFER_SIZE);
-        reqwest::Body::wrap(JsonBody::spawn(
-            value,
-            pool,
-            Some(len),
-            worker::shared_workers(),
-        ))
-    }
-    #[cfg(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none")))]
-    {
-        reqwest::Body::from(ser::to_string(&value))
-    }
+    let len = serialized_len(&value);
+    let pool = pool::BufferPool::lazy(DEFAULT_BUFFER_COUNT, DEFAULT_BUFFER_SIZE);
+    reqwest::Body::wrap(JsonBody::spawn(
+        value,
+        pool,
+        Some(len),
+        worker::shared_workers(),
+    ))
 }
 
 /// Reusable, shareable pool of JSON output buffers.
-#[cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))]
 #[derive(Clone)]
 pub struct BodySerializer {
     pool: std::sync::Arc<pool::BufferPool>,
     workers: tokio_util::task::LocalPoolHandle,
 }
 
-/// Config stub. Streaming buffers are not available on `wasm32`.
-///
-/// The builder records `buffer_count` and `buffer_size`. They are unused on
-/// this target, which builds the body from the serialized string.
-#[cfg(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none")))]
-#[derive(Clone, Debug)]
-pub struct BodySerializer {
-    #[allow(dead_code)]
-    buffer_count: usize,
-    #[allow(dead_code)]
-    buffer_size: usize,
-}
-
-#[cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))]
 impl fmt::Debug for BodySerializer {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("BodySerializer")
@@ -255,8 +217,6 @@ impl Default for BodySerializer {
 
 impl BodySerializer {
     /// Eagerly allocates [`DEFAULT_BUFFER_COUNT`] buffers of [`DEFAULT_BUFFER_SIZE`].
-    ///
-    /// On `wasm32` this records that configuration and allocates nothing.
     ///
     /// # Panics
     ///
@@ -279,15 +239,7 @@ impl BodySerializer {
     where
         T: miniserde::Serialize + Send + 'static,
     {
-        #[cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))]
-        {
-            reqwest::Body::wrap(self.to_http_body(value))
-        }
-        #[cfg(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none")))]
-        {
-            let _ = self;
-            reqwest::Body::from(ser::to_string(&value))
-        }
+        reqwest::Body::wrap(self.to_http_body(value))
     }
 
     /// Like [`Self::to_body`], with an upfront [`serialized_len`] pass.
@@ -295,19 +247,10 @@ impl BodySerializer {
     where
         T: miniserde::Serialize + Send + 'static,
     {
-        #[cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))]
-        {
-            reqwest::Body::wrap(self.to_sized_http_body(value))
-        }
-        #[cfg(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none")))]
-        {
-            let _ = self;
-            reqwest::Body::from(ser::to_string(&value))
-        }
+        reqwest::Body::wrap(self.to_sized_http_body(value))
     }
 
     /// Lower-level constructor returning the [`http_body::Body`] implementation.
-    #[cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))]
     pub fn to_http_body<T>(&self, value: T) -> JsonBody
     where
         T: miniserde::Serialize + Send + 'static,
@@ -321,7 +264,6 @@ impl BodySerializer {
     }
 
     /// Like [`Self::to_http_body`], with an exact size hint and a runtime length check.
-    #[cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))]
     pub fn to_sized_http_body<T>(&self, value: T) -> JsonBody
     where
         T: miniserde::Serialize + Send + 'static,
@@ -335,32 +277,16 @@ impl BodySerializer {
         )
     }
 
-    /// Times a buffer acquire returned `Pending`. Always `0` on `wasm32`.
+    /// Times a buffer acquire returned `Pending`.
     #[doc(hidden)]
     pub fn __pending_count(&self) -> usize {
-        #[cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))]
-        {
-            self.pool.pending_count()
-        }
-        #[cfg(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none")))]
-        {
-            let _ = self;
-            0
-        }
+        self.pool.pending_count()
     }
 
-    /// Heap buffers created for this pool. `0` on `wasm32`.
+    /// Heap buffers created for this pool.
     #[doc(hidden)]
     pub fn __alloc_count(&self) -> usize {
-        #[cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))]
-        {
-            self.pool.alloc_count()
-        }
-        #[cfg(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none")))]
-        {
-            let _ = self;
-            0
-        }
+        self.pool.alloc_count()
     }
 }
 
@@ -390,8 +316,7 @@ impl BodySerializerBuilder {
 
     /// Dedicated worker threads for the bodies this serializer builds.
     ///
-    /// Unset, [`build`](Self::build) uses the process-wide shared pool. On
-    /// `wasm32` the count is checked and otherwise ignored.
+    /// Unset, [`build`](Self::build) uses the process-wide shared pool.
     ///
     /// # Panics
     ///
@@ -402,7 +327,7 @@ impl BodySerializerBuilder {
         self
     }
 
-    /// Allocate `buffer_count` buffers of `buffer_size` bytes (no allocation on `wasm32`).
+    /// Allocate `buffer_count` buffers of `buffer_size` bytes.
     ///
     /// # Panics
     ///
@@ -415,23 +340,13 @@ impl BodySerializerBuilder {
             self.worker_count != Some(0),
             "worker_count must be non-zero"
         );
-        #[cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))]
-        {
-            let workers = match self.worker_count {
-                Some(count) => worker::dedicated_workers(count),
-                None => worker::shared_workers(),
-            };
-            BodySerializer {
-                pool: pool::BufferPool::eager(self.buffer_count, self.buffer_size),
-                workers,
-            }
-        }
-        #[cfg(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none")))]
-        {
-            BodySerializer {
-                buffer_count: self.buffer_count,
-                buffer_size: self.buffer_size,
-            }
+        let workers = match self.worker_count {
+            Some(count) => worker::dedicated_workers(count),
+            None => worker::shared_workers(),
+        };
+        BodySerializer {
+            pool: pool::BufferPool::eager(self.buffer_count, self.buffer_size),
+            workers,
         }
     }
 }

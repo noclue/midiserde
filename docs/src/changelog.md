@@ -4,7 +4,7 @@
 
 ### Improvements
 
-- **`reqwest` feature**: stream a `Serialize + Send + 'static` value as a `reqwest::Body`. Serialization and `Drop` run on a worker thread, so the iterator does not have to be `Send`. The feature requires Rust 1.85 or later. Some transitive crates declare a higher floor (`icu_normalizer` 2.4.0, reached through `url`, declares 1.88), so a 1.85 user may need older versions of those.
+- **`reqwest` feature**: stream a `Serialize + Send + 'static` value as a `reqwest::Body`. Serialization and `Drop` run on a worker thread, so the iterator does not have to be `Send`. The feature requires Rust 1.85 or later. Some transitive crates declare a higher floor (`icu_normalizer` 2.4.0, reached through `url`, declares 1.88), so a 1.85 user may need older versions of those. It does not support `wasm32`, and the `full` feature does not include it.
 
 ## 0.1.2
 

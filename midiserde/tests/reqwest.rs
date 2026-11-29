@@ -1,6 +1,6 @@
 //! Streaming body behavior and loopback HTTP framing.
 //!
-//! Run: `cargo test -p midiserde --features full --test reqwest`
+//! Run: `cargo test -p midiserde --all-features --test reqwest`
 
 #[cfg(not(all(feature = "reqwest", feature = "macros")))]
 #[test]

@@ -1,12 +1,12 @@
 //! Compile tests for macro error reporting and adapter deprecation.
 //!
-//! Run: `cargo test -p midiserde --features full --test compiletest`
+//! Run: `cargo test -p midiserde --all-features --test compiletest`
 //!
 //! Each `tests/invalid/*.rs` is compiled; compilation must fail and stderr must match `*.stderr`.
 //! `tests/deprecated/*.rs` and `tests/warnings/*.rs` deny deprecation warnings, so they must fail the same way.
 //! `tests/not_deprecated/*.rs`, `tests/allowed/*.rs` and `tests/warnings_allowed/*.rs` deny all
 //! warnings and must build and run.
-//! To update .stderr: `TRYBUILD=overwrite cargo test -p midiserde --features full --test compiletest`
+//! To update .stderr: `TRYBUILD=overwrite cargo test -p midiserde --all-features --test compiletest`
 
 #[cfg(feature = "macros")]
 #[test]

@@ -17,17 +17,19 @@ exclude = ["target/*", "**/*.rs.bk"]
 miniserde = "0.1"
 base64 = { version = "0.23", optional = true }
 chrono = { version = "0.4", optional = true }
-itoa = { version = "1.0", optional = true }
 jiff = { version = "1", default-features = false, features = ["std"], optional = true }
-reqwest = { version = "0.13", default-features = false, optional = true }
 time = { version = "0.3", features = ["formatting", "parsing"], optional = true }
-zmij = { version = "1.0", optional = true }
 
-[target.'cfg(not(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none"))))'.dependencies]
+# The `reqwest` feature does not support wasm32, so none of its dependencies
+# are declared there.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 bytes = { version = "1.10.1", optional = true }
 http-body = { version = "1", optional = true }
+itoa = { version = "1.0", optional = true }
+reqwest = { version = "0.13", default-features = false, optional = true }
 tokio = { version = "1.51", default-features = false, features = ["rt", "sync"], optional = true }
 tokio-util = { version = "0.7.20", default-features = false, features = ["rt"], optional = true }
+zmij = { version = "1.0", optional = true }
 
 [dependencies.midi-internal]
 version = "0.1.2"
@@ -50,8 +52,9 @@ reqwest = [
     "dep:tokio-util",
 ]
 time = ["dep:time"]
-# All optional features for testing
-full = ["macros", "base64", "chrono", "jiff", "reqwest", "time"]
+# All optional features for testing, except `reqwest`, which does not build on
+# wasm32. Run `reqwest` tests with `--all-features`.
+full = ["macros", "base64", "chrono", "jiff", "time"]
 
 [dev-dependencies]
 # The `serde` features let the tests compare against each crate's own serde output.

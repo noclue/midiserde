@@ -1,8 +1,8 @@
 //! 50 MiB stream into a slow loopback peer. Output buffering stays flat.
 //!
-//! Run: `cargo test -p midiserde --features full --test reqwest_slow_consumer -- --nocapture`
+//! Run: `cargo test -p midiserde --all-features --test reqwest_slow_consumer -- --nocapture`
 
-#![cfg(all(feature = "reqwest", feature = "macros", not(target_arch = "wasm32")))]
+#![cfg(all(feature = "reqwest", feature = "macros"))]
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::io::{self, Write};

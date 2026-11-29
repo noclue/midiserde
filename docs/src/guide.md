@@ -174,8 +174,18 @@ struct Config {
 | `jiff` | - | `with::jiff::{rfc3339, timestamp, signed_duration}`. Requires Rust 1.85. Time zone data is not included. |
 | `time` | - | `with::time::{rfc3339, timestamp, duration}`. Requires Rust 1.88. |
 | `chrono` | - | Deprecated. `rfc3339`, `timestamp`, `time_delta` for chrono types |
-| `reqwest` | - | Streaming JSON bodies for `reqwest`. Requires Rust 1.85. |
-| `full` | - | All optional features (handy for tests) |
+| `reqwest` | - | Streaming JSON bodies for `reqwest`. Requires Rust 1.85. Does not support `wasm32`. |
+| `full` | - | All optional features except `reqwest` (handy for tests) |
+
+The `reqwest` feature does not build on any `wasm32` target. If your crate also targets `wasm32`, enable the feature only in a target-specific dependency table. This needs Cargo's feature resolver 2 or later (the default for edition 2021 packages; a virtual workspace must set `resolver = "2"`):
+
+```toml
+[dependencies]
+midiserde = "0.1"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+midiserde = { version = "0.1", features = ["reqwest"] }
+```
 
 ## License
 
