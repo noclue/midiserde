@@ -27,28 +27,13 @@
 //! cannot set a stack size. A deeply nested value that drops safely on the
 //! main thread can overflow the worker stack and abort the process.
 //!
-//! Output buffering is capped at `buffer_count × buffer_size` (default 2 × 32
-//! KiB). That cap does not include one `Box<dyn Seq>` or `Box<dyn Map>` per
-//! nesting level, nor the per-body cost of the task and its two channels. A
-//! prototype measured on the order of 5 KiB per live body before the value
-//! itself. A body that is not polled can hold one filled buffer until it is
-//! polled or dropped, and a frame the consumer still holds does too. Holding
-//! every chunk, as `Body::collect` does, can pin
-//! the whole pool. A large body then waits forever for a buffer that its own
-//! chunks still occupy. The same applies to middleware or tests that buffer a
-//! whole request body.
+//! A slow or blocking `Serialize` or `Drop` stalls every other producer on its
+//! worker. Buffers already queued to those producers stay checked out until the
+//! worker runs again, including buffers queued to bodies that have been
+//! dropped.
 //!
-//! Allow at least one buffer for each upload that will run at the same time
-//! on a shared [`BodySerializer`]. The default pool has two. With fewer
-//! buffers than concurrent uploads, one upload can send nothing until another
-//! finishes and returns a buffer, and a request timeout can fire while it
-//! waits. A slow `Serialize` or `Drop` stalls every other producer on that
-//! worker, and leases already queued to its bodies stay checked out, including
-//! ones whose bodies have been dropped. One-shot [`to_body`] uses its own
-//! buffer pool.
-//!
-//! The library starts background threads and never joins them. The shared pool
-//! is created on the first one-shot call or the first [`BodySerializer::new`]
+//! The library starts background threads and never joins them. The shared worker
+//! pool is created on the first one-shot call or the first [`BodySerializer::new`]
 //! / [`BodySerializerBuilder::build`] that does not set a worker count, and it
 //! lives until the process exits. Creating a pool blocks the caller, and
 //! panics if a thread cannot be started. Do not use these types after
@@ -70,11 +55,55 @@
 //! `RequestBuilder::try_clone` is `None` after it is attached, `307`/`308`
 //! redirects cannot replay it, and `reqwest` retry policies will not retry it.
 //!
-//! Cloning a [`BodySerializer`] shares its buffer pool. One pool can serve
-//! requests one after another with no further buffer allocation, or several
-//! requests at once under the same buffer ceiling. When a chunk is returned
-//! to the pool every waiter is woken, so a cancelled body cannot keep the
-//! buffer from the others.
+//! # Output buffers and memory
+//!
+//! Each body has its own output buffers, so no body waits for a buffer that
+//! another body, or another body's frames, holds. A body allocates a buffer
+//! only when it needs one and has none free, and reuses its buffers for the
+//! rest of its stream. For each transfer,
+//! [`BodySerializerBuilder::buffer_count`] sets the most buffers it may
+//! allocate, and [`BodySerializerBuilder::buffer_size`] sets their size. Output
+//! buffers therefore use at most `buffer_count × buffer_size` per body, which
+//! is 64 KiB (2 × 32 KiB) by default. The one-shot functions use the defaults.
+//! That limit does not include one `Box<dyn Seq>` or `Box<dyn Map>` per nesting
+//! level, or the overhead of each body's task and channels, which is several KiB
+//! per body.
+//!
+//! **There is no total limit.** The total grows with the number of bodies, and
+//! with buffers that outlive their bodies. The application manages total
+//! memory, including how many transfers are live, and manages its requests:
+//! timeouts, cancellation and concurrency.
+//!
+//! Cloning a [`BodySerializer`] shares its settings and worker threads, not
+//! buffers. Worker threads are what bodies still share. By default, every
+//! serializer and one-shot function uses the same process-wide worker pool.
+//!
+//! ## Holding frames
+//!
+//! A frame owns its buffer. The body can reuse the buffer only after every
+//! holder of the frame's `Bytes` has dropped it. A body that is not polled can
+//! also keep one filled buffer until it is polled or dropped.
+//!
+//! Holding all of a body's buffers stalls **that body**. So `Body::collect`,
+//! which holds every frame, waits forever when the output needs more than
+//! `buffer_count` frames. This includes bodies from [`to_body`]. The same
+//! applies to middleware or tests that buffer a whole request body.
+//!
+//! ## Buffers and values can outlive a request
+//!
+//! The body's producer drops the value after producing the last chunk, or once
+//! it sees that the body is gone. Neither that nor the release of the buffers
+//! is tied to the end of `send()`, which resolves when the response headers
+//! arrive while the connection runs separately.
+//!
+//! **`send()` returning, failing, timing out or being cancelled does not mean
+//! that the upload's buffers and value are free.** On a stalled connection,
+//! where the server stops reading but keeps the socket open, `reqwest` and
+//! `hyper` may keep both. The value, which may be far larger than the buffers,
+//! is kept if the last chunk has not been produced. So limiting only the
+//! requests in flight does not limit memory. This is behavior observed in the
+//! transport over plain HTTP/1.1; HTTP/2 and TLS were not tested. A larger
+//! `buffer_count` raises how much buffer memory a slow upload can keep.
 
 #![deny(unsafe_code)]
 
@@ -330,7 +359,7 @@ impl BodySerializerBuilder {
 
     /// Dedicated worker threads for the bodies this serializer builds.
     ///
-    /// Unset, [`build`](Self::build) uses the process-wide shared pool.
+    /// Unset, [`build`](Self::build) uses the process-wide shared worker pool.
     ///
     /// # Panics
     ///

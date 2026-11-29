@@ -1,5 +1,7 @@
 # Specification: Streaming JSON `reqwest::Body` with Thread-Pinned Serialization
 
+> **Note:** `designs/per_upload_buffers.md` replaces the parts of this document listed in its §9, including the shared buffer pool and `wasm32` support. Where the two disagree, that document wins.
+
 ## 0. How to Read This Document
 
 This is a **refactor** of working code. Commit `a15a670` ("Add pull-driven JSON streaming for reqwest") serializes inside `poll_frame`. Its serializer state therefore moves between threads, which forced a `Send` proof system (`SendSerialize`, `SendFlatten`, `#[mini(stream)]`, `AssertSend`, eager copying of `with` adapters) and a self-referential body built with `unsafe`.
