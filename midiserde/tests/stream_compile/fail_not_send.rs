@@ -9,7 +9,7 @@ struct Holds {
 }
 
 fn main() {
-    let _ = midiserde::reqwest::to_body(Holds {
+    let _ = midiserde::stream::to_body(Holds {
         n: 1,
         rc: Rc::new(1),
     });

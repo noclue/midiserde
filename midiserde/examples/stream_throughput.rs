@@ -1,12 +1,12 @@
-//! Drain `BodySerializer::to_http_body` and print throughput.
+//! Drain `BodySerializer::to_body` and print throughput.
 //!
-//! One serializer per run, allowing each body 32 buffers of 32 KiB. Each body
-//! is a spawned task on a multi-thread runtime. A frame is dropped before the
-//! next poll, so a body uses one buffer and never comes near that limit. A run
-//! that reports `pending=0` never waited for a buffer. The 32 is kept so that
-//! runs compare with earlier ones, where the serializer's bodies shared one
-//! pool and 32 stopped it from being a bottleneck. This harness measures
-//! handoff and allocation cost, not how a transport uses several buffers.
+//! One serializer per run, allowing each body 32 live chunks of 32 KiB. Each
+//! body is a spawned task on a multi-thread runtime. A frame is dropped before
+//! the next poll, so a body uses one chunk at a time and never comes near that
+//! limit. The 32 is kept so that runs compare with earlier ones, where the
+//! serializer's bodies shared one pool and 32 stopped it from being a
+//! bottleneck. This harness measures handoff and allocation cost, not how a
+//! transport uses several chunks.
 //!
 //! The `small` run measures many short bodies: 10,000 of 1 KiB, split among 16
 //! tasks that each build and drain one body at a time. It also reports heap
@@ -25,7 +25,7 @@ use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use http_body::Body;
-use midiserde::reqwest::{serialized_len, BodySerializer};
+use midiserde::stream::{serialized_len, BodySerializer};
 
 const BUFFER_COUNT: usize = 32;
 const BUFFER_SIZE: usize = 32 * 1024;
@@ -85,7 +85,7 @@ macro_rules! measure {
                 let serializer = serializer.clone();
                 tasks.push(tokio::spawn(async move {
                     let started = Instant::now();
-                    let body = serializer.to_http_body(payload);
+                    let body = serializer.to_body(payload);
                     let bytes = drain(body).await;
                     (index, bytes, started.elapsed())
                 }));
@@ -95,18 +95,12 @@ macro_rules! measure {
                 rows.push(task.await.expect("consumer task"));
             }
             let wall = wall_start.elapsed();
-            let pending = serializer.__pending_count();
             let total: u64 = rows.iter().map(|(_, bytes, _)| bytes).sum();
             assert_eq!(total, expected, "{} drained a different length", $kind);
-            assert_eq!(
-                pending, 0,
-                "{} waited for a buffer ({} acquires returned Pending)",
-                $kind, pending
-            );
             rows.sort_by_key(|(index, _, _)| *index);
             let mib_s = mib_per_sec(total, wall);
             println!(
-                "stream kind={} shape={} bodies={} bytes={} wall_ms={:.3} mib_s={mib_s:.2} pending={pending}",
+                "stream kind={} shape={} bodies={} bytes={} wall_ms={:.3} mib_s={mib_s:.2}",
                 $kind,
                 $shape,
                 rows.len(),
@@ -188,7 +182,7 @@ async fn measure_small() {
         tasks.push(tokio::spawn(async move {
             let mut total = 0u64;
             for payload in payloads {
-                total += drain(serializer.to_http_body(payload)).await;
+                total += drain(serializer.to_body(payload)).await;
             }
             total
         }));
@@ -201,16 +195,11 @@ async fn measure_small() {
     let allocations = ALLOCATIONS.load(Ordering::Relaxed) - allocations_start;
     let requested = REQUESTED_BYTES.load(Ordering::Relaxed) - requested_start;
 
-    let pending = serializer.__pending_count();
     assert_eq!(total, expected, "small drained a different length");
-    assert_eq!(
-        pending, 0,
-        "small waited for a buffer ({pending} acquires returned Pending)"
-    );
     let bodies = SMALL_BODIES as f64;
     println!(
         "stream kind=strings shape=small bodies={SMALL_BODIES} bytes={total} wall_ms={:.3} \
-         bodies_s={:.0} mib_s={:.2} pending={pending} allocs_per_body={:.2} \
+         bodies_s={:.0} mib_s={:.2} allocs_per_body={:.2} \
          requested_bytes_per_body={:.0}",
         wall.as_secs_f64() * 1000.0,
         bodies / wall.as_secs_f64(),

@@ -1,8 +1,8 @@
 //! 50 MiB stream into a slow loopback peer. Output buffering stays flat.
 //!
-//! Run: `cargo test -p midiserde --all-features --test reqwest_slow_consumer -- --nocapture`
+//! Run: `cargo test -p midiserde --all-features --test stream_slow_consumer -- --nocapture`
 
-#![cfg(all(feature = "reqwest", feature = "macros"))]
+#![cfg(all(feature = "stream", feature = "macros"))]
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::io::{self, Write};
@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use http_body::Body as _;
-use midiserde::reqwest::{BodySerializer, JsonBody, RequestBuilderExt};
+use midiserde::stream::{BodySerializer, JsonBody};
 use midiserde::Shared;
 use socket2::{Domain, Protocol, Socket, Type};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -575,7 +575,7 @@ fn block_on<F: std::future::Future>(fut: F) -> F::Output {
 /// Run one small body to completion on `serializer`'s worker, off the Tokio
 /// thread and without opening a connection.
 fn warm_worker(serializer: &BodySerializer) {
-    let body = serializer.to_http_body(sample_record(0));
+    let body = serializer.to_body(sample_record(0));
     std::thread::scope(|scope| {
         scope.spawn(move || drain_body(body));
     });
@@ -607,6 +607,9 @@ fn listen_small() -> (tokio::net::TcpListener, String) {
     (listener, url)
 }
 
+// This test does not prove the chunk limit applied backpressure. The
+// `pending > 0` assertion did that, and it was removed on purpose.
+// `each_body_is_limited_to_buffer_count` covers the limit.
 #[tokio::test(flavor = "current_thread")]
 async fn fifty_mib_stream_keeps_a_flat_heap() {
     let probe = sample_record(0);
@@ -663,7 +666,10 @@ async fn fifty_mib_stream_keeps_a_flat_heap() {
     reset_peak_to_current();
     let response = client
         .post(&url)
-        .json_stream_with(Shared(Arc::clone(&dataset)), &serializer)
+        .header(reqwest::header::CONTENT_TYPE, "application/json")
+        .body(reqwest::Body::wrap(
+            serializer.to_body(Shared(Arc::clone(&dataset))),
+        ))
         .send()
         .await
         .unwrap();
@@ -679,7 +685,6 @@ async fn fifty_mib_stream_keeps_a_flat_heap() {
         tokio::time::sleep(Duration::from_millis(1)).await;
     }
 
-    let pending = serializer.__pending_count();
     let peak = peak_live_bytes();
     let live = live_bytes();
     release_tx.send(()).ok();
@@ -693,16 +698,12 @@ async fn fifty_mib_stream_keeps_a_flat_heap() {
     let sample_min = report.samples.into_iter().min().unwrap_or(0);
     let sample_max = report.samples.into_iter().max().unwrap_or(0);
     eprintln!(
-        "slow consumer: bytes={} ticks={} pending={pending} peak_delta={peak_delta} live_delta={live_delta} samples={:?}",
+        "slow consumer: bytes={} ticks={} peak_delta={peak_delta} live_delta={live_delta} samples={:?}",
         report.len, report.ticks, report.samples
     );
 
     assert_eq!(report.len, reference.len);
     assert_eq!(report.hash, reference.state);
-    assert!(
-        pending > 0,
-        "pool never applied backpressure (__pending_count == 0)"
-    );
     assert!(report.ticks >= 150, "pacing ticks {}", report.ticks);
     assert!(
         sample_max.saturating_sub(sample_min) < 64 * 1024,

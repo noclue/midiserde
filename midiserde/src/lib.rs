@@ -10,11 +10,11 @@
 //! - **base64** — [`with::base64`]: `Vec<u8>` as a standard base64 string.
 //! - **jiff** — [`with::jiff`]: `jiff::Timestamp` and `jiff::SignedDuration`.
 //! - **time** — [`with::time`]: `time::OffsetDateTime` and `time::Duration`.
-//! - **reqwest** — [`reqwest`]: streaming JSON serialization for `reqwest::Body`.
+//! - **stream** — [`stream`]: streaming JSON serialization into an `http_body::Body`.
 //!   Requires Rust 1.85. It does not support `wasm32`.
 //! - **chrono** (deprecated) — `with::{rfc3339, timestamp, time_delta}` for
 //!   chrono types. chrono is unmaintained; use `jiff` or `time` instead.
-//! - **full** — all of the above except `reqwest`.
+//! - **full** — all of the above except `stream`.
 
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
@@ -32,14 +32,14 @@ pub use value::{from_value, replay_value_to_visitor, to_value};
 #[cfg(feature = "macros")]
 pub use midi_internal::{Deserialize, Serialize};
 
-#[cfg(all(feature = "reqwest", target_arch = "wasm32"))]
+#[cfg(all(feature = "stream", target_arch = "wasm32"))]
 compile_error!(
-    "midiserde's `reqwest` feature does not support wasm32. Enable it only for other targets."
+    "midiserde's `stream` feature does not support wasm32. Enable it only for other targets."
 );
 
-#[cfg(all(feature = "reqwest", not(target_arch = "wasm32")))]
-#[cfg_attr(docsrs, doc(cfg(feature = "reqwest")))]
-pub mod reqwest;
+#[cfg(all(feature = "stream", not(target_arch = "wasm32")))]
+#[cfg_attr(docsrs, doc(cfg(feature = "stream")))]
+pub mod stream;
 
 pub mod with;
 

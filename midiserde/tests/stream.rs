@@ -1,12 +1,12 @@
 //! Streaming body behavior and loopback HTTP framing.
 //!
-//! Run: `cargo test -p midiserde --all-features --test reqwest`
+//! Run: `cargo test -p midiserde --all-features --test stream`
 
-#[cfg(not(all(feature = "reqwest", feature = "macros")))]
+#[cfg(not(all(feature = "stream", feature = "macros")))]
 #[test]
-fn reqwest_streaming_disabled() {}
+fn stream_disabled() {}
 
-#[cfg(all(feature = "reqwest", feature = "macros"))]
+#[cfg(all(feature = "stream", feature = "macros"))]
 mod enabled {
     use std::borrow::Cow;
     use std::cell::Cell;
@@ -21,9 +21,7 @@ mod enabled {
     use std::time::{Duration, Instant};
 
     use http_body::Body as _;
-    use midiserde::reqwest::{
-        serialized_len, BodySerializer, JsonBody, RequestBuilderExt, StreamError,
-    };
+    use midiserde::stream::{serialized_len, BodySerializer, JsonBody, StreamError};
     use midiserde::{json, Shared};
     use miniserde::ser::{Fragment, Seq, Serialize};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -108,7 +106,7 @@ mod enabled {
             .buffer_count(2)
             .buffer_size(1)
             .build();
-        let mut body = ser.to_http_body(value);
+        let mut body = ser.to_body(value);
         let got = drive(&mut body, 1).unwrap();
         assert_eq!(got, expected.as_bytes());
         assert!(poll_frame(&mut body).is_none());
@@ -339,69 +337,6 @@ mod enabled {
             }
         }
     }
-    struct Bomb;
-    impl Serialize for Bomb {
-        fn begin(&self) -> Fragment<'_> {
-            panic!("must not serialize a failed builder");
-        }
-    }
-
-    #[test]
-    fn sized_length_mismatch_modes() {
-        let underflow = BodySerializer::builder()
-            .buffer_count(1)
-            .buffer_size(32)
-            .build();
-        let mut body = underflow.to_sized_http_body(Flip {
-            long: AtomicBool::new(true),
-        });
-        let err = drive(&mut body, 32).unwrap_err();
-        assert!(body.is_end_stream());
-        match err {
-            StreamError::LengthMismatch { expected, actual } => {
-                assert!(actual < expected);
-                assert_eq!(expected, 7);
-                assert_eq!(actual, 4);
-            }
-            other => panic!("{other:?}"),
-        }
-
-        let overflow = BodySerializer::builder()
-            .buffer_count(1)
-            .buffer_size(32)
-            .build();
-        let mut body = overflow.to_sized_http_body(Flip {
-            long: AtomicBool::new(false),
-        });
-        let err = drive(&mut body, 32).unwrap_err();
-        match err {
-            StreamError::LengthMismatch { expected, actual } => {
-                assert!(actual > expected);
-                assert_eq!(expected, 4);
-                assert_eq!(actual, 7);
-            }
-            other => panic!("{other:?}"),
-        }
-
-        let boundary = BodySerializer::builder()
-            .buffer_count(1)
-            .buffer_size(4)
-            .build();
-        let mut body = boundary.to_sized_http_body(Flip {
-            long: AtomicBool::new(false),
-        });
-        match poll_frame(&mut body) {
-            Some(Err(StreamError::LengthMismatch { expected, actual })) => {
-                assert_eq!(expected, 4);
-                assert_eq!(actual, 4);
-                assert!(body.is_end_stream());
-            }
-            other => {
-                panic!("exact-boundary mismatch should fail on the first chunk, got {other:?}")
-            }
-        }
-        assert!(poll_frame(&mut body).is_none());
-    }
 
     fn client() -> reqwest::Client {
         reqwest::Client::builder()
@@ -409,6 +344,13 @@ mod enabled {
             .timeout(Duration::from_secs(5))
             .build()
             .unwrap()
+    }
+
+    fn post_json(client: &reqwest::Client, url: &str, body: JsonBody) -> reqwest::RequestBuilder {
+        client
+            .post(url)
+            .header(reqwest::header::CONTENT_TYPE, "application/json")
+            .body(reqwest::Body::wrap(body))
     }
 
     struct HttpReq {
@@ -607,20 +549,14 @@ mod enabled {
     }
 
     #[tokio::test(flavor = "current_thread")]
-    async fn json_stream_is_chunked() {
+    async fn chunked_body_over_http() {
         let (url, handle) = serve_one().await;
         let expected = json::to_string(&sample());
-        client()
-            .post(&url)
-            .json_stream(sample())
+        post_json(&client(), &url, midiserde::stream::to_body(sample()))
             .send()
             .await
             .unwrap();
         let req = finish(handle).await;
-        assert_eq!(
-            req.header_values("content-type").as_slice(),
-            ["application/json"].as_slice()
-        );
         assert_eq!(
             req.header_values("transfer-encoding").as_slice(),
             ["chunked"].as_slice()
@@ -630,21 +566,15 @@ mod enabled {
     }
 
     #[tokio::test(flavor = "current_thread")]
-    async fn json_stream_sized_sets_content_length() {
+    async fn sized_body_sets_content_length() {
         let (url, handle) = serve_one().await;
         let value = sample();
         let expected = json::to_string(&value);
-        client()
-            .post(&url)
-            .json_stream_sized(value)
+        post_json(&client(), &url, midiserde::stream::to_sized_body(value))
             .send()
             .await
             .unwrap();
         let req = finish(handle).await;
-        assert_eq!(
-            req.header_values("content-type").as_slice(),
-            ["application/json"].as_slice()
-        );
         assert!(req.header_values("transfer-encoding").is_empty());
         let lengths = req.header_values("content-length");
         assert_eq!(lengths.len(), 1);
@@ -653,115 +583,71 @@ mod enabled {
     }
 
     #[tokio::test(flavor = "current_thread")]
-    async fn stale_framing_headers_do_not_truncate() {
-        let (url, handle) = serve_one().await;
+    async fn hyper_server_streams_an_axum_body() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            loop {
+                let (sock, _) = match listener.accept().await {
+                    Ok(pair) => pair,
+                    Err(_) => break,
+                };
+                let io = hyper_util::rt::TokioIo::new(sock);
+                tokio::spawn(async move {
+                    let service = hyper::service::service_fn(
+                        |req: hyper::Request<hyper::body::Incoming>| async move {
+                            let ser = BodySerializer::builder().buffer_size(16).build();
+                            let value = sample();
+                            let body = if req.uri().path() == "/sized" {
+                                axum_core::body::Body::new(ser.to_sized_body(value))
+                            } else {
+                                axum_core::body::Body::new(ser.to_body(value))
+                            };
+                            Ok::<_, std::convert::Infallible>(hyper::Response::new(body))
+                        },
+                    );
+                    let _ = hyper::server::conn::http1::Builder::new()
+                        .serve_connection(io, service)
+                        .await;
+                });
+            }
+        });
+
         let value = sample();
         let expected = json::to_string(&value);
-        // Same headers `.multipart()` leaves behind: a form content type plus
-        // a content length that is shorter than the JSON that replaces it.
-        client()
-            .post(&url)
-            .header(
-                reqwest::header::CONTENT_TYPE,
-                "multipart/form-data; boundary=abc",
-            )
-            .header(reqwest::header::CONTENT_LENGTH, "3")
-            .header(reqwest::header::TRANSFER_ENCODING, "gzip")
-            .json_stream(value)
-            .send()
-            .await
-            .unwrap();
-        let req = finish(handle).await;
-        assert_eq!(
-            req.header_values("content-type").as_slice(),
-            ["application/json"].as_slice()
-        );
-        assert_eq!(
-            req.header_values("transfer-encoding").as_slice(),
-            ["chunked"].as_slice()
-        );
-        assert!(req.header_values("content-length").is_empty());
-        assert_eq!(req.body, expected.as_bytes());
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn sized_stream_ignores_a_hand_set_content_length() {
-        let (url, handle) = serve_one().await;
-        let value = sample();
-        let expected = json::to_string(&value);
-        client()
-            .post(&url)
-            .header(
-                reqwest::header::CONTENT_TYPE,
-                "application/x-www-form-urlencoded",
-            )
-            .header(reqwest::header::CONTENT_LENGTH, "99999")
-            .header(reqwest::header::TRANSFER_ENCODING, "chunked")
-            .json_stream_sized(value)
-            .send()
-            .await
-            .unwrap();
-        let req = finish(handle).await;
-        assert_eq!(
-            req.header_values("content-type").as_slice(),
-            ["application/json"].as_slice()
-        );
-        assert!(req.header_values("transfer-encoding").is_empty());
-        let lengths = req.header_values("content-length");
-        assert_eq!(lengths.len(), 1);
-        assert_eq!(lengths[0], expected.len().to_string());
-        assert_eq!(req.body, expected.as_bytes());
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn custom_content_type_is_preserved() {
-        let (url, handle) = serve_one().await;
-        client()
-            .post(&url)
-            .header(reqwest::header::CONTENT_TYPE, "application/vnd.custom+json")
-            .json_stream(sample())
-            .send()
-            .await
-            .unwrap();
-        let req = finish(handle).await;
-        assert_eq!(
-            req.header_values("content-type").as_slice(),
-            ["application/vnd.custom+json"].as_slice()
-        );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn previous_body_is_replaced() {
-        let (url, handle) = serve_one().await;
-        let expected = json::to_string(&sample());
-        let old = BodySerializer::new().to_http_body(0u64);
-        client()
-            .post(&url)
-            .body(reqwest::Body::wrap(old))
-            .json_stream(sample())
-            .send()
-            .await
-            .unwrap();
-        let req = finish(handle).await;
-        assert_eq!(req.body, expected.as_bytes());
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn invalid_url_keeps_the_builder_error() {
-        let err = client()
-            .post("not a url")
-            .json_stream(Bomb)
-            .send()
-            .await
-            .unwrap_err();
-        assert!(err.is_builder(), "{err:?}");
-        let err = client()
-            .post("not a url")
-            .json_stream_sized(Bomb)
-            .send()
-            .await
-            .unwrap_err();
-        assert!(err.is_builder(), "{err:?}");
+        for path in ["/chunked", "/sized"] {
+            let exchange = async {
+                let mut sock = TcpStream::connect(addr).await.unwrap();
+                let request =
+                    format!("GET {path} HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n");
+                sock.write_all(request.as_bytes()).await.unwrap();
+                let mut reader = Reader {
+                    sock: &mut sock,
+                    buf: Vec::new(),
+                    pos: 0,
+                };
+                let headers = reader.read_headers().await.unwrap();
+                let body = reader.read_body(&headers).await.unwrap();
+                HttpReq { headers, body }
+            };
+            let req = tokio::time::timeout(Duration::from_secs(5), exchange)
+                .await
+                .expect("exchange timed out");
+            assert_eq!(req.body, expected.as_bytes());
+            if path == "/chunked" {
+                assert_eq!(
+                    req.header_values("transfer-encoding").as_slice(),
+                    ["chunked"].as_slice()
+                );
+                assert!(req.header_values("content-length").is_empty());
+            } else {
+                assert!(req.header_values("transfer-encoding").is_empty());
+                let lengths = req.header_values("content-length");
+                assert_eq!(lengths.len(), 1);
+                assert_eq!(lengths[0], serialized_len(&value).to_string());
+            }
+        }
+        server.abort();
     }
 
     async fn expect_http_mismatch(buffer_size: usize, long: bool) {
@@ -777,11 +663,12 @@ mod enabled {
             .buffer_count(1)
             .buffer_size(buffer_size)
             .build();
-        let send = client().post(&url).json_stream_sized_with(
-            Flip {
+        let send = post_json(
+            &client(),
+            &url,
+            ser.to_sized_body(Flip {
                 long: AtomicBool::new(long),
-            },
-            &ser,
+            }),
         );
         let timed = tokio::time::timeout(Duration::from_secs(3), send.send()).await;
         server.abort();
@@ -821,7 +708,6 @@ mod enabled {
             .buffer_count(2)
             .buffer_size(4096)
             .build();
-        assert_eq!(ser.__alloc_count(), 0);
         let http = client();
         let mut expected = Vec::new();
         for i in 0..20 {
@@ -830,8 +716,7 @@ mod enabled {
                 message: "seq".into(),
             };
             expected.push(json::to_string(&value).into_bytes());
-            http.post(&url)
-                .json_stream_with(value, &ser)
+            post_json(&http, &url, ser.to_body(value))
                 .send()
                 .await
                 .unwrap()
@@ -850,8 +735,7 @@ mod enabled {
             let url = url.clone();
             let ser = ser.clone();
             tasks.push(tokio::spawn(async move {
-                http.post(&url)
-                    .json_stream_with(value, &ser)
+                post_json(&http, &url, ser.to_body(value))
                     .send()
                     .await
                     .unwrap()
@@ -873,8 +757,6 @@ mod enabled {
         bodies[20..].sort();
         concurrent.sort();
         assert_eq!(bodies[20..], concurrent[..]);
-        // Each body fits one frame, so each allocates one buffer.
-        assert_eq!(ser.__alloc_count(), 28);
     }
 
     mod local_rc {
@@ -947,26 +829,10 @@ mod enabled {
         assert_streamed(value);
     }
 
-    fn drain_wrapped(body: &mut reqwest::Body) -> Vec<u8> {
-        let mut out = Vec::new();
-        loop {
-            match block_on(std::future::poll_fn(|cx| {
-                Pin::new(&mut *body).poll_frame(cx)
-            })) {
-                None => return out,
-                Some(Err(err)) => panic!("body failed: {err}"),
-                Some(Ok(frame)) => {
-                    let bytes = frame.into_data().expect("data frame");
-                    out.extend_from_slice(&bytes);
-                }
-            }
-        }
-    }
-
     #[test]
     fn to_body_works_outside_a_runtime() {
-        let mut body = midiserde::reqwest::to_body(vec![1u32, 2, 3]);
-        assert_eq!(drain_wrapped(&mut body), b"[1,2,3]");
+        let mut body = midiserde::stream::to_body(vec![1u32, 2, 3]);
+        assert_eq!(drive(&mut body, 32 * 1024).unwrap(), b"[1,2,3]");
     }
 
     #[test]
@@ -975,7 +841,7 @@ mod enabled {
         let expected = json::to_string(&value);
         let mut body = {
             let ser = BodySerializer::builder().worker_count(1).build();
-            ser.to_http_body(value)
+            ser.to_body(value)
         };
         assert_eq!(drive(&mut body, 32 * 1024).unwrap(), expected.as_bytes());
     }
@@ -1004,11 +870,11 @@ mod enabled {
             .build();
         let first = "a".repeat(64);
         let second = "b".repeat(64);
-        let mut a = ser.to_http_body(first.clone());
+        let mut a = ser.to_body(first.clone());
         let held = take_frame(&mut a);
         assert_eq!(held.len(), 8);
 
-        let mut b = ser.clone().to_http_body(second.clone());
+        let mut b = ser.clone().to_body(second.clone());
         assert_eq!(
             drive(&mut b, 8).unwrap(),
             json::to_string(&second).into_bytes()
@@ -1032,13 +898,13 @@ mod enabled {
         let payload = "x".repeat(64);
         let mut stalled = Vec::new();
         for _ in 0..STALLED {
-            let mut body = ser.to_http_body(payload.clone());
+            let mut body = ser.to_body(payload.clone());
             let held = take_frame(&mut body);
             assert_eq!(held.len(), 8);
             stalled.push((body, held));
         }
         for i in 0..OTHERS {
-            let mut body = ser.to_http_body(i);
+            let mut body = ser.to_body(i);
             let got = drive(&mut body, 8).unwrap();
             assert_eq!(got, json::to_string(&i).into_bytes());
         }
@@ -1068,38 +934,53 @@ mod enabled {
                 .build();
             let payload = "x".repeat((count + 1) * SIZE);
             let expected = json::to_string(&payload).into_bytes();
-            let mut body = ser.to_http_body(payload);
+            let mut body = ser.to_body(payload);
             let held: Vec<_> = (0..count).map(|_| take_frame(&mut body)).collect();
-            assert_eq!(ser.__alloc_count(), count);
 
-            let pending = ser.__pending_count();
             let park = Arc::new(Park {
                 thread: thread::current(),
                 woke: AtomicBool::new(false),
             });
-            assert!(poll_with(&mut body, &park).is_pending());
-            assert!(ser.__pending_count() > pending, "count {count}");
-            // Nothing is on its way that could finish this poll.
-            thread::sleep(Duration::from_millis(50));
-            assert!(!park.woke.load(Ordering::SeqCst), "count {count}");
-            assert!(poll_with(&mut body, &park).is_pending());
-            assert_eq!(ser.__alloc_count(), count);
+            // Every poll stays Pending. Tokio may re-wake a task whose
+            // cooperative budget is spent, so a wake here is not a failure.
+            let deadline = Instant::now() + Duration::from_millis(500);
+            while Instant::now() < deadline {
+                assert!(poll_with(&mut body, &park).is_pending(), "count {count}");
+                park.woke.store(false, Ordering::SeqCst);
+                let slice = Instant::now() + Duration::from_millis(10);
+                while Instant::now() < slice {
+                    if park.woke.swap(false, Ordering::SeqCst) {
+                        break;
+                    }
+                    let now = Instant::now();
+                    if now >= slice {
+                        break;
+                    }
+                    thread::park_timeout(slice - now);
+                }
+                assert!(poll_with(&mut body, &park).is_pending(), "count {count}");
+            }
 
-            let mut out: Vec<u8> = held.iter().flat_map(|frame| frame.to_vec()).collect();
+            let mut out: Vec<u8> = held
+                .iter()
+                .flat_map(|frame| frame.iter().copied())
+                .collect();
             let mut held = held.into_iter();
             let first = held.next().unwrap();
             park.woke.store(false, Ordering::SeqCst);
             thread::spawn(move || drop(first)).join().unwrap();
-            let deadline = Instant::now() + Duration::from_secs(5);
+            let wake_deadline = Instant::now() + Duration::from_secs(5);
             while !park.woke.load(Ordering::SeqCst) {
                 let now = Instant::now();
-                assert!(now < deadline, "dropping a frame did not wake the body");
-                thread::park_timeout(deadline - now);
+                assert!(
+                    now < wake_deadline,
+                    "dropping a frame did not wake the body"
+                );
+                thread::park_timeout(wake_deadline - now);
             }
             drop(held);
             out.extend(drive(&mut body, SIZE).unwrap());
             assert_eq!(out, expected, "count {count}");
-            assert_eq!(ser.__alloc_count(), count);
         }
     }
 
@@ -1112,15 +993,16 @@ mod enabled {
                 .buffer_count(count)
                 .buffer_size(SIZE)
                 .build();
-            assert_eq!(ser.__alloc_count(), 0);
             let payload = "x".repeat((count + 1) * SIZE);
-            let mut first = ser.to_http_body(payload.clone());
-            let mut second = ser.clone().to_http_body(payload);
+            let mut first = ser.to_body(payload.clone());
+            let mut second = ser.clone().to_body(payload);
             let mut held = Vec::new();
             for body in [&mut first, &mut second] {
                 held.extend((0..count).map(|_| take_frame(body)));
             }
-            assert_eq!(ser.__alloc_count(), 2 * count);
+            // With a shared pool of K, `take_frame` on the second body panics
+            // with "timed out waiting for a streaming body" after 5 s.
+            assert_eq!(held.len(), 2 * count);
         }
     }
 
@@ -1133,7 +1015,7 @@ mod enabled {
             .buffer_count(usize::MAX)
             .buffer_size(8)
             .build();
-        let mut body = ser.to_http_body("small".to_owned());
+        let mut body = ser.to_body("small".to_owned());
         assert_eq!(drive(&mut body, 8).unwrap(), br#""small""#);
     }
 
@@ -1197,7 +1079,12 @@ mod enabled {
             items: vec!["a".repeat(1000); ITEMS],
             yielded: Arc::clone(&yielded),
         };
-        let a_task = tokio::spawn(client.post(&url).body(ser.to_body(value)).send());
+        let a_task = tokio::spawn(
+            client
+                .post(&url)
+                .body(reqwest::Body::wrap(ser.to_body(value)))
+                .send(),
+        );
         // Accepted before B starts, so this is A's. It is never read.
         let (a_sock, _) = tokio::time::timeout(LIMIT, listener.accept())
             .await
@@ -1214,7 +1101,12 @@ mod enabled {
         let b_value = vec!["b".repeat(1000); 1000];
         let expected = json::to_string(&b_value);
         let deadline = tokio::time::Instant::now() + LIMIT;
-        let b_task = tokio::spawn(client.post(&url).body(ser.to_body(b_value)).send());
+        let b_task = tokio::spawn(
+            client
+                .post(&url)
+                .body(reqwest::Body::wrap(ser.to_body(b_value)))
+                .send(),
+        );
         let (mut b_sock, _) = tokio::time::timeout_at(deadline, listener.accept())
             .await
             .expect("B did not connect")
@@ -1292,7 +1184,7 @@ mod enabled {
             .buffer_size(8)
             .build();
         let live = Arc::new(AtomicBool::new(false));
-        let mut body = ser.to_http_body(DropFlag {
+        let mut body = ser.to_body(DropFlag {
             flag: Arc::clone(&live),
             text: "abcdefghijklmnopqrstuvwxyz",
         });
@@ -1306,7 +1198,7 @@ mod enabled {
         wait_until_dropped(&live);
 
         let never = Arc::new(AtomicBool::new(false));
-        let body = ser.to_http_body(DropFlag {
+        let body = ser.to_body(DropFlag {
             flag: Arc::clone(&never),
             text: "z",
         });
@@ -1329,13 +1221,13 @@ mod enabled {
             .buffer_count(2)
             .buffer_size(32)
             .build();
-        let mut body = ser.to_http_body(PanicAfterStart);
+        let mut body = ser.to_body(PanicAfterStart);
         match poll_frame(&mut body) {
             Some(Err(StreamError::SerializerStopped)) => {}
             other => panic!("expected SerializerStopped, got {other:?}"),
         }
         assert!(poll_frame(&mut body).is_none());
-        let mut next = ser.to_http_body(7u32);
+        let mut next = ser.to_body(7u32);
         assert_eq!(drive(&mut next, 32).unwrap(), b"7");
     }
 
@@ -1373,9 +1265,7 @@ mod enabled {
             .buffer_count(2)
             .buffer_size(8)
             .build();
-        let err = client()
-            .post(&url)
-            .json_stream_with(Later, &ser)
+        let err = post_json(&client(), &url, ser.to_body(Later))
             .send()
             .await
             .expect_err("a mid-stream panic must fail the request");

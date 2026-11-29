@@ -7,34 +7,34 @@ use miniserde::ser::Serialize;
 use tokio::sync::mpsc;
 use tokio::sync::mpsc::error::TrySendError;
 
-use super::pool::ChunkLease;
+use super::body::Chunk;
 use super::ser::SerializerState;
 
 pub(crate) struct Filled {
-    pub(crate) lease: ChunkLease,
+    pub(crate) chunk: Chunk,
     pub(crate) last: bool,
 }
 
 /// Runs on one thread for its whole life.
 pub(crate) async fn produce<T: Serialize>(
     value: T,
-    mut jobs: mpsc::Receiver<ChunkLease>,
+    buffer_size: usize,
+    mut jobs: mpsc::Receiver<Chunk>,
     replies: mpsc::Sender<Filled>,
 ) {
     let mut state = SerializerState::new(&value);
-    while let Some(mut lease) = jobs.recv().await {
+    while let Some(mut chunk) = jobs.recv().await {
         // A job can still be queued after the body was dropped.
         if replies.is_closed() {
             break;
         }
-        let limit = lease.buffer_size();
-        state.fill_chunk(&mut lease.buf, limit);
+        state.fill_chunk(&mut chunk.buf, buffer_size);
         let last = state.is_finished();
-        match replies.try_send(Filled { lease, last }) {
+        match replies.try_send(Filled { chunk, last }) {
             Ok(()) => {}
-            // The body is gone. The lease in the error returns to the pool.
+            // The body is gone. The chunk in the error drops its permit.
             Err(TrySendError::Closed(_)) => break,
-            // At most one lease is in the exchange.
+            // At most one chunk is in the exchange.
             Err(TrySendError::Full(_)) => unreachable!("reply channel full"),
         }
         if last {
@@ -75,7 +75,9 @@ mod tests {
     use miniserde::ser::{Fragment, Seq, Serialize};
     use tokio::sync::mpsc;
 
-    use super::super::pool::BufferPool;
+    use tokio::sync::Semaphore;
+
+    use super::super::body::Chunk;
     use super::super::ser;
     use super::{produce, Filled};
 
@@ -91,40 +93,35 @@ mod tests {
         Waker::noop().clone()
     }
 
-    fn acquire(pool: &Arc<BufferPool>) -> super::super::pool::ChunkLease {
-        pool.acquire(pool.alloc_body_id(), &noop()).expect("buffer")
-    }
-
-    fn assert_pool_intact(pool: &Arc<BufferPool>, count: usize) {
-        let mut held = Vec::with_capacity(count);
-        for _ in 0..count {
-            held.push(acquire(pool));
-        }
+    fn acquire(permits: &Arc<Semaphore>, size: usize) -> Chunk {
+        Chunk::for_test(permits, size)
     }
 
     /// Drive `produce` until it finishes. The caller owns both channel ends
     /// that a body would own.
     fn drain<T: Serialize>(value: T, buffer_size: usize) -> Vec<u8> {
-        let pool = BufferPool::lazy(2, buffer_size);
+        let permits = Arc::new(Semaphore::new(2));
         let (jobs_tx, jobs_rx) = mpsc::channel(1);
         let (replies_tx, mut replies_rx) = mpsc::channel(1);
-        let mut producer = Box::pin(produce(value, jobs_rx, replies_tx));
+        let mut producer = Box::pin(produce(value, buffer_size, jobs_rx, replies_tx));
         let waker = noop();
         let mut out = Vec::new();
         loop {
-            jobs_tx.try_send(acquire(&pool)).expect("job channel");
+            jobs_tx
+                .try_send(acquire(&permits, buffer_size))
+                .expect("job channel");
             let mut cx = Context::from_waker(&waker);
             let polled = producer.as_mut().poll(&mut cx);
-            let Filled { lease, last } = replies_rx.try_recv().expect("reply");
-            assert!(!lease.buf.is_empty(), "empty chunk");
+            let Filled { chunk, last } = replies_rx.try_recv().expect("reply");
+            assert!(!chunk.buf.is_empty(), "empty chunk");
             if last {
                 assert!(polled.is_ready(), "final chunk must not yield");
             } else {
                 assert!(polled.is_pending(), "non-final chunk must yield");
-                assert_eq!(lease.buf.len(), buffer_size);
+                assert_eq!(chunk.buf.len(), buffer_size);
             }
-            out.extend_from_slice(&lease.buf);
-            drop(lease);
+            out.extend_from_slice(&chunk.buf);
+            drop(chunk);
             if last {
                 break;
             }
@@ -132,21 +129,22 @@ mod tests {
         drop(producer);
         drop(jobs_tx);
         drop(replies_rx);
-        assert_pool_intact(&pool, 2);
+        assert_eq!(permits.available_permits(), 2);
         out
     }
 
     #[test]
     fn producer_yields_after_non_final_chunk() {
-        let pool = BufferPool::lazy(1, 8);
+        let permits = Arc::new(Semaphore::new(1));
         let (jobs_tx, jobs_rx) = mpsc::channel(1);
         let (replies_tx, mut replies_rx) = mpsc::channel(1);
         let mut producer = Box::pin(produce(
             "hello world, this is longer".to_owned(),
+            8,
             jobs_rx,
             replies_tx,
         ));
-        jobs_tx.try_send(acquire(&pool)).expect("queue job");
+        jobs_tx.try_send(acquire(&permits, 8)).expect("queue job");
 
         let wakes = Arc::new(CountWake(AtomicUsize::new(0)));
         let waker = Waker::from(Arc::clone(&wakes));
@@ -160,7 +158,7 @@ mod tests {
         );
         let filled = replies_rx.try_recv().expect("non-final reply");
         assert!(!filled.last);
-        assert_eq!(filled.lease.buf.len(), 8);
+        assert_eq!(filled.chunk.buf.len(), 8);
     }
 
     /// `!Send` iterator: it holds an `Rc` and yields a `BorrowPoint` stored
@@ -270,18 +268,18 @@ mod tests {
     }
 
     fn cancel_at(bytes_done: usize, drop_producer_first: bool) {
-        let pool = BufferPool::lazy(2, 1);
+        let permits = Arc::new(Semaphore::new(2));
         let (jobs_tx, jobs_rx) = mpsc::channel(1);
         let (replies_tx, mut replies_rx) = mpsc::channel(1);
-        let mut producer = Box::pin(produce(pit(40), jobs_rx, replies_tx));
+        let mut producer = Box::pin(produce(pit(40), 1, jobs_rx, replies_tx));
         let waker = noop();
         let mut got = 0usize;
         while got < bytes_done {
-            jobs_tx.try_send(acquire(&pool)).expect("job");
+            jobs_tx.try_send(acquire(&permits, 1)).expect("job");
             let mut cx = Context::from_waker(&waker);
             let polled = producer.as_mut().poll(&mut cx);
             let filled = replies_rx.try_recv().expect("reply");
-            got += filled.lease.buf.len();
+            got += filled.chunk.buf.len();
             let last = filled.last;
             drop(filled);
             if last {
@@ -298,7 +296,7 @@ mod tests {
             drop(replies_rx);
             drop(producer);
         }
-        assert_pool_intact(&pool, 2);
+        assert_eq!(permits.available_permits(), 2);
     }
 
     #[test]
@@ -326,12 +324,12 @@ mod tests {
 
     #[test]
     fn queued_job_is_not_serialized_after_the_body_is_gone() {
-        let pool = BufferPool::lazy(1, 8);
+        let permits = Arc::new(Semaphore::new(1));
         let (jobs_tx, jobs_rx) = mpsc::channel(1);
         let (replies_tx, replies_rx) = mpsc::channel(1);
         let touched = Rc::new(Cell::new(false));
-        let mut producer = Box::pin(produce(Touch(Rc::clone(&touched)), jobs_rx, replies_tx));
-        jobs_tx.try_send(acquire(&pool)).expect("queue job");
+        let mut producer = Box::pin(produce(Touch(Rc::clone(&touched)), 8, jobs_rx, replies_tx));
+        jobs_tx.try_send(acquire(&permits, 8)).expect("queue job");
         drop(replies_rx);
         drop(jobs_tx);
         let waker = noop();
@@ -339,6 +337,6 @@ mod tests {
         assert!(producer.as_mut().poll(&mut cx).is_ready());
         assert!(!touched.get(), "fill must not run once replies are closed");
         drop(producer);
-        assert_pool_intact(&pool, 1);
+        assert_eq!(permits.available_permits(), 1);
     }
 }

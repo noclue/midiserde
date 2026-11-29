@@ -32,12 +32,12 @@ struct Doc {
 }
 
 fn main() {
-    let _ = midiserde::reqwest::to_body(Node {
+    let _ = midiserde::stream::to_body(Node {
         name: "a".into(),
         child: None,
     });
-    let _ = midiserde::reqwest::to_body(Foo { bar: None });
-    let _ = midiserde::reqwest::to_body(Doc {
+    let _ = midiserde::stream::to_body(Foo { bar: None });
+    let _ = midiserde::stream::to_body(Doc {
         id: 1,
         extra: Extra { n: 2 },
         tags: BTreeMap::new(),

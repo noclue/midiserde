@@ -20,13 +20,12 @@ chrono = { version = "0.4", optional = true }
 jiff = { version = "1", default-features = false, features = ["std"], optional = true }
 time = { version = "0.3", features = ["formatting", "parsing"], optional = true }
 
-# The `reqwest` feature does not support wasm32, so none of its dependencies
+# The `stream` feature does not support wasm32, so none of its dependencies
 # are declared there.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 bytes = { version = "1.10.1", optional = true }
 http-body = { version = "1", optional = true }
 itoa = { version = "1.0", optional = true }
-reqwest = { version = "0.13", default-features = false, optional = true }
 tokio = { version = "1.51", default-features = false, features = ["rt", "sync"], optional = true }
 tokio-util = { version = "0.7.20", default-features = false, features = ["rt"], optional = true }
 zmij = { version = "1.0", optional = true }
@@ -42,18 +41,10 @@ macros = ["dep:midi-internal"]
 base64 = ["dep:base64"]
 chrono = ["dep:chrono"]
 jiff = ["dep:jiff"]
-reqwest = [
-    "dep:reqwest",
-    "dep:bytes",
-    "dep:http-body",
-    "dep:itoa",
-    "dep:zmij",
-    "dep:tokio",
-    "dep:tokio-util",
-]
+stream = ["dep:bytes", "dep:http-body", "dep:itoa", "dep:zmij", "dep:tokio", "dep:tokio-util"]
 time = ["dep:time"]
-# All optional features for testing, except `reqwest`, which does not build on
-# wasm32. Run `reqwest` tests with `--all-features`.
+# All optional features for testing, except `stream`, which does not build on
+# wasm32. Run `stream` tests with `--all-features`.
 full = ["macros", "base64", "chrono", "jiff", "time"]
 
 [dev-dependencies]
@@ -69,6 +60,10 @@ arbitrary = { version = "1", features = ["derive"] }
 arbtest = "0.3"
 socket2 = "0.6"
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "net", "io-util", "time", "sync"] }
+reqwest = { version = "0.13", default-features = false }
+hyper = { version = "1", features = ["server", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+axum-core = "0.5"
 
 [package.metadata.docs.rs]
 # Document every adapter, each labelled with the feature that enables it.
@@ -77,7 +72,7 @@ rustdoc-args = ["--cfg", "docsrs"]
 
 [[example]]
 name = "stream_throughput"
-required-features = ["reqwest"]
+required-features = ["stream"]
 
 [[bench]]
 name = "flatten_bench"

@@ -10,11 +10,10 @@ use std::task::{Context, Poll, Waker};
 use http_body::Body as _;
 use miniserde::ser::Serialize;
 
-use super::pool::BufferPool;
 use super::{serialized_len, JsonBody, StreamError};
 use crate::json;
 
-#[path = "../../tests/support/reqwest_fuzz_gen.rs"]
+#[path = "../../tests/support/stream_fuzz_gen.rs"]
 mod gen;
 
 use gen::{Doc, FuzzValue, Sched, TINY_BUFFERS};
@@ -52,7 +51,6 @@ fn release(held: &mut VecDeque<bytes::Bytes>, sched: Sched, tick: &mut usize) {
 }
 
 fn drive(
-    pool: &BufferPool,
     body: &mut JsonBody,
     producer: &mut Pin<Box<dyn Future<Output = ()>>>,
     buffer_size: usize,
@@ -69,16 +67,10 @@ fn drive(
     loop {
         spins += 1;
         assert!(spins < 1_000_000, "serializer made no progress");
+        // Every buffer is held, so the next poll cannot acquire one.
         if !body.is_end_stream() && held.len() == buffer_count {
-            let before = pool.pending_count();
             match poll_body(body) {
-                Poll::Pending => {
-                    assert!(
-                        pool.pending_count() > before,
-                        "a full pool must fail to acquire"
-                    );
-                    release(&mut held, sched, &mut tick);
-                }
+                Poll::Pending => release(&mut held, sched, &mut tick),
                 other => {
                     panic!("expected Pending while {buffer_count} frames are held, got {other:?}")
                 }
@@ -88,7 +80,6 @@ fn drive(
             assert!(matches!(poll_body(body), Poll::Ready(None)));
             break;
         }
-        let before = pool.pending_count();
         match poll_body(body) {
             Poll::Ready(None) => {
                 assert!(!out.is_empty(), "json body produced no bytes");
@@ -99,12 +90,8 @@ fn drive(
                 accept(&mut out, &mut held, body, bytes, buffer_size);
                 spins = 0;
             }
+            // Fewer frames are held, so Pending means the producer has not replied.
             Poll::Pending => {
-                if pool.pending_count() > before {
-                    assert!(!held.is_empty(), "pool empty with no frames held");
-                    release(&mut held, sched, &mut tick);
-                    continue;
-                }
                 assert!(!producer_done, "body waiting after the producer finished");
                 if producer.as_mut().poll(&mut cx).is_ready() {
                     producer_done = true;
@@ -143,26 +130,12 @@ where
     let expected = json::to_string(&value);
     let len = serialized_len(&value);
     assert_eq!(len, expected.len() as u64);
-    let pool = BufferPool::lazy(buffer_count, buffer_size);
     let (mut body, mut producer) =
-        JsonBody::detached(value, std::sync::Arc::clone(&pool), sized.then_some(len));
-    let got = drive(
-        &pool,
-        &mut body,
-        &mut producer,
-        buffer_size,
-        buffer_count,
-        sched,
-    );
+        JsonBody::detached(value, buffer_count, buffer_size, sized.then_some(len));
+    let got = drive(&mut body, &mut producer, buffer_size, buffer_count, sched);
     assert_eq!(got, expected.as_bytes());
     drop(body);
     drop(producer);
-    // The driver holds frames until the pool is full, so every frame up to the
-    // limit needs its own buffer.
-    assert_eq!(
-        pool.alloc_count(),
-        expected.len().div_ceil(buffer_size).min(buffer_count)
-    );
     serde_json::from_slice::<serde_json::Value>(&got).unwrap_or_else(|err| {
         panic!(
             "serde_json rejected the stream ({err}): {}",

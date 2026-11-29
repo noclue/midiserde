@@ -1,4 +1,4 @@
-//! [`JsonBody`] exchanges empty and filled buffers with one pinned producer.
+//! [`JsonBody`] exchanges empty and filled chunks with one pinned producer.
 
 use std::fmt;
 use std::pin::Pin;
@@ -10,23 +10,50 @@ use http_body::{Frame, SizeHint};
 use miniserde::ser::Serialize;
 use tokio::sync::mpsc;
 use tokio::sync::mpsc::error::TrySendError;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use tokio_util::sync::PollSemaphore;
 use tokio_util::task::LocalPoolHandle;
 
-use super::pool::{BufferPool, ChunkLease};
 use super::worker::{self, Filled};
 use super::StreamError;
+
+/// One chunk of output. Its permit returns when the frame that owns it is dropped.
+pub(crate) struct Chunk {
+    pub(crate) buf: Vec<u8>,
+    _permit: OwnedSemaphorePermit,
+}
+
+impl AsRef<[u8]> for Chunk {
+    fn as_ref(&self) -> &[u8] {
+        &self.buf
+    }
+}
+
+impl Chunk {
+    /// Takes one permit and allocates a chunk. The caller must hold a free permit.
+    #[cfg(test)]
+    pub(crate) fn for_test(permits: &Arc<Semaphore>, size: usize) -> Self {
+        let permit = Arc::clone(permits)
+            .try_acquire_owned()
+            .expect("test permit");
+        Self {
+            buf: Vec::with_capacity(size),
+            _permit: permit,
+        }
+    }
+}
 
 /// Streaming JSON body.
 ///
 /// The value is owned by a producer task pinned to one worker thread.
-/// `poll_frame` only exchanges buffers with that task.
+/// `poll_frame` only exchanges chunks with that task.
 pub struct JsonBody {
-    jobs: mpsc::Sender<ChunkLease>,
+    jobs: mpsc::Sender<Chunk>,
     replies: mpsc::Receiver<Filled>,
-    pool: Arc<BufferPool>,
+    permits: PollSemaphore,
+    buffer_size: usize,
     /// Defensive. `None` only in hand-polled unit tests.
     _workers: Option<LocalPoolHandle>,
-    body_id: u64,
     expected_total: Option<u64>,
     emitted_bytes: u64,
     in_flight: bool,
@@ -36,7 +63,8 @@ pub struct JsonBody {
 impl JsonBody {
     pub(crate) fn spawn<T>(
         value: T,
-        pool: Arc<BufferPool>,
+        count: usize,
+        size: usize,
         expected_total: Option<u64>,
         workers: LocalPoolHandle,
     ) -> Self
@@ -45,8 +73,16 @@ impl JsonBody {
     {
         let (jobs_tx, jobs_rx) = mpsc::channel(1);
         let (replies_tx, replies_rx) = mpsc::channel(1);
-        drop(workers.spawn_pinned(move || worker::produce(value, jobs_rx, replies_tx)));
-        Self::from_channels(jobs_tx, replies_rx, pool, Some(workers), expected_total)
+        let permits = semaphore(count);
+        drop(workers.spawn_pinned(move || worker::produce(value, size, jobs_rx, replies_tx)));
+        Self::from_channels(
+            jobs_tx,
+            replies_rx,
+            permits,
+            size,
+            Some(workers),
+            expected_total,
+        )
     }
 
     /// Body plus the producer future, with no worker thread.
@@ -55,7 +91,8 @@ impl JsonBody {
     #[cfg(test)]
     pub(crate) fn detached<T>(
         value: T,
-        pool: Arc<BufferPool>,
+        count: usize,
+        size: usize,
         expected_total: Option<u64>,
     ) -> (Self, Pin<Box<dyn std::future::Future<Output = ()>>>)
     where
@@ -63,25 +100,34 @@ impl JsonBody {
     {
         let (jobs_tx, jobs_rx) = mpsc::channel(1);
         let (replies_tx, replies_rx) = mpsc::channel(1);
-        let producer = Box::pin(worker::produce(value, jobs_rx, replies_tx));
-        let body = Self::from_channels(jobs_tx, replies_rx, pool, None, expected_total);
+        let permits = semaphore(count);
+        let producer = Box::pin(worker::produce(value, size, jobs_rx, replies_tx));
+        let body = Self::from_channels(jobs_tx, replies_rx, permits, size, None, expected_total);
         (body, producer)
     }
 
+    /// The semaphore that limits this body's live chunks.
+    ///
+    /// Take it before dropping the body. Permits return when the frames are dropped.
+    #[cfg(test)]
+    pub(crate) fn permits(&self) -> Arc<Semaphore> {
+        self.permits.clone_inner()
+    }
+
     fn from_channels(
-        jobs: mpsc::Sender<ChunkLease>,
+        jobs: mpsc::Sender<Chunk>,
         replies: mpsc::Receiver<Filled>,
-        pool: Arc<BufferPool>,
+        permits: PollSemaphore,
+        buffer_size: usize,
         workers: Option<LocalPoolHandle>,
         expected_total: Option<u64>,
     ) -> Self {
-        let body_id = pool.alloc_body_id();
         Self {
             jobs,
             replies,
-            pool,
+            permits,
+            buffer_size,
             _workers: workers,
-            body_id,
             expected_total,
             emitted_bytes: 0,
             in_flight: false,
@@ -90,16 +136,13 @@ impl JsonBody {
     }
 }
 
-impl Drop for JsonBody {
-    fn drop(&mut self) {
-        self.pool.deregister(self.body_id);
-    }
+fn semaphore(count: usize) -> PollSemaphore {
+    PollSemaphore::new(Arc::new(Semaphore::new(count.min(Semaphore::MAX_PERMITS))))
 }
 
 impl fmt::Debug for JsonBody {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("JsonBody")
-            .field("body_id", &self.body_id)
             .field("expected_total", &self.expected_total)
             .field("emitted_bytes", &self.emitted_bytes)
             .field("in_flight", &self.in_flight)
@@ -126,10 +169,13 @@ impl http_body::Body for JsonBody {
             return Poll::Ready(None);
         }
         if !this.in_flight {
-            let Some(lease) = this.pool.acquire(this.body_id, cx.waker()) else {
-                return Poll::Pending;
+            let permit = std::task::ready!(this.permits.poll_acquire(cx))
+                .expect("the body never closes its semaphore");
+            let chunk = Chunk {
+                buf: Vec::with_capacity(this.buffer_size),
+                _permit: permit,
             };
-            match this.jobs.try_send(lease) {
+            match this.jobs.try_send(chunk) {
                 Ok(()) => {}
                 Err(TrySendError::Closed(_)) => {
                     this.done = true;
@@ -153,9 +199,9 @@ impl http_body::Body for JsonBody {
             Poll::Ready(Some(filled)) => {
                 this.in_flight = false;
                 this.done = filled.last;
-                this.emitted_bytes += filled.lease.buf.len() as u64;
+                this.emitted_bytes += filled.chunk.buf.len() as u64;
                 debug_assert!(
-                    !filled.lease.buf.is_empty(),
+                    !filled.chunk.buf.is_empty(),
                     "fill_chunk returned an empty chunk before the body finished"
                 );
                 if let Some(expected) = this.expected_total {
@@ -172,7 +218,7 @@ impl http_body::Body for JsonBody {
                         })));
                     }
                 }
-                Poll::Ready(Some(Ok(Frame::data(Bytes::from_owner(filled.lease)))))
+                Poll::Ready(Some(Ok(Frame::data(Bytes::from_owner(filled.chunk)))))
             }
         }
     }

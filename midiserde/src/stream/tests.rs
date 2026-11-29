@@ -1,7 +1,7 @@
 //! Poll `JsonBody::detached` and its producer on one thread, so Miri can run
 //! these without a runtime.
 //!
-//! `cargo +nightly miri test -p midiserde --features reqwest --lib reqwest::`
+//! `cargo +nightly miri test -p midiserde --features stream --lib stream::`
 
 use std::borrow::Cow;
 use std::future::Future;
@@ -15,7 +15,6 @@ use bytes::Bytes;
 use http_body::Body as _;
 use miniserde::ser::{Fragment, Seq, Serialize};
 
-use super::pool::BufferPool;
 use super::{JsonBody, StreamError};
 use crate::Shared;
 
@@ -83,14 +82,17 @@ where
     T: Serialize + Clone + 'static,
 {
     let expected = miniserde::json::to_string(&value);
-    let pool = BufferPool::lazy(2, buffer_size);
-    let (mut body, mut producer) = JsonBody::detached(value.clone(), Arc::clone(&pool), None);
+    let (mut body, mut producer) = JsonBody::detached(value.clone(), 2, buffer_size, None);
+    let permits = body.permits();
     let got = drive(&mut body, &mut producer, buffer_size).unwrap();
     assert_eq!(got, expected.as_bytes());
     assert_eq!(super::serialized_len(&value), expected.len() as u64);
+    drop(body);
+    drop(producer);
+    assert_eq!(permits.available_permits(), 2);
 
     let len = super::serialized_len(&value);
-    let (mut sized, mut sized_producer) = JsonBody::detached(value, pool, Some(len));
+    let (mut sized, mut sized_producer) = JsonBody::detached(value, 2, buffer_size, Some(len));
     assert_eq!(
         http_body::Body::size_hint(&sized).exact(),
         Some(expected.len() as u64)
@@ -127,8 +129,8 @@ fn shared_arc() {
 
 #[test]
 fn drop_body_before_bytes_and_poll_after_end() {
-    let pool = BufferPool::lazy(1, 1);
-    let (mut body, mut producer) = JsonBody::detached("ok".to_owned(), Arc::clone(&pool), None);
+    let (mut body, mut producer) = JsonBody::detached("ok".to_owned(), 1, 1, None);
+    let permits = body.permits();
     assert!(matches!(poll_body(&mut body), Poll::Pending));
     let _ = poll_producer(&mut producer);
     let held = match poll_body(&mut body) {
@@ -139,8 +141,9 @@ fn drop_body_before_bytes_and_poll_after_end() {
     drop(body);
     drop(producer);
     drop(held);
+    assert_eq!(permits.available_permits(), 1);
 
-    let (mut done, mut done_producer) = JsonBody::detached(0u64, pool, None);
+    let (mut done, mut done_producer) = JsonBody::detached(0u64, 1, 1, None);
     assert!(matches!(poll_body(&mut done), Poll::Pending));
     let _ = poll_producer(&mut done_producer);
     let frame = match poll_body(&mut done) {
@@ -149,7 +152,6 @@ fn drop_body_before_bytes_and_poll_after_end() {
     };
     assert!(done.is_end_stream());
     assert_eq!(&frame[..], b"0");
-    // The only pool buffer is still inside `frame`.
     assert!(matches!(poll_body(&mut done), Poll::Ready(None)));
     drop(frame);
 }
@@ -160,8 +162,7 @@ fn consume_body(body: JsonBody) {
 
 #[test]
 fn drop_body_by_value_after_one_poll() {
-    let pool = BufferPool::lazy(1, 1);
-    let (mut body, mut producer) = JsonBody::detached("ok".to_owned(), pool, None);
+    let (mut body, mut producer) = JsonBody::detached("ok".to_owned(), 1, 1, None);
     assert!(matches!(poll_body(&mut body), Poll::Pending));
     let _ = poll_producer(&mut producer);
     let held = match poll_body(&mut body) {
@@ -171,34 +172,6 @@ fn drop_body_by_value_after_one_poll() {
     consume_body(body);
     assert_eq!(&held[..], b"\"");
     drop(held);
-}
-
-#[test]
-fn woken_waiter_dropped_without_repoll() {
-    let pool = BufferPool::lazy(1, 64);
-    let (mut a, mut a_producer) = JsonBody::detached("alpha".to_owned(), Arc::clone(&pool), None);
-    let (mut b, b_producer) = JsonBody::detached("beta".to_owned(), Arc::clone(&pool), None);
-    let (mut c, mut c_producer) = JsonBody::detached("gamma".to_owned(), Arc::clone(&pool), None);
-
-    assert!(matches!(poll_body(&mut a), Poll::Pending));
-    let _ = poll_producer(&mut a_producer);
-    let held = match poll_body(&mut a) {
-        Poll::Ready(Some(Ok(bytes))) => bytes,
-        other => panic!("A should take the only buffer, got {other:?}"),
-    };
-    assert!(matches!(poll_body(&mut b), Poll::Pending));
-    assert!(matches!(poll_body(&mut c), Poll::Pending));
-    assert!(pool.pending_count() >= 2);
-
-    drop(held);
-    drop(b);
-    drop(b_producer);
-    assert!(matches!(poll_body(&mut c), Poll::Pending));
-    let _ = poll_producer(&mut c_producer);
-    match poll_body(&mut c) {
-        Poll::Ready(Some(Ok(bytes))) => assert_eq!(&bytes[..], b"\"gamma\""),
-        other => panic!("C should acquire the buffer after B is dropped, got {other:?}"),
-    }
 }
 
 #[test]
@@ -223,12 +196,9 @@ fn panic_returns_buffer_to_pool() {
         }
     }
 
-    let pool = BufferPool::lazy(1, 64);
-    let (mut body, mut producer) = JsonBody::detached(Boom, Arc::clone(&pool), None);
+    let (mut body, mut producer) = JsonBody::detached(Boom, 1, 64, None);
+    let permits = body.permits();
     assert!(matches!(poll_body(&mut body), Poll::Pending));
-    // The first poll acquired, and so allocated, the buffer.
-    let allocs = pool.alloc_count();
-    assert_eq!(allocs, 1);
     let panicked = catch_unwind(AssertUnwindSafe(|| {
         let _ = poll_producer(&mut producer);
     }));
@@ -240,17 +210,46 @@ fn panic_returns_buffer_to_pool() {
     }
     assert!(body.is_end_stream());
     assert!(matches!(poll_body(&mut body), Poll::Ready(None)));
+    drop(body);
+    assert_eq!(permits.available_permits(), 1);
 
-    let (mut next, mut next_producer) = JsonBody::detached(7u64, Arc::clone(&pool), None);
+    let (mut next, mut next_producer) = JsonBody::detached(7u64, 1, 64, None);
     let got = drive(&mut next, &mut next_producer, 64).unwrap();
     assert_eq!(got, b"7");
-    assert_eq!(pool.alloc_count(), allocs);
+}
+
+#[test]
+fn held_frames_block_the_next_acquire() {
+    for count in [1usize, 2, 4] {
+        let payload = "x".repeat((count + 1) * 8);
+        let expected = miniserde::json::to_string(&payload);
+        let (mut body, mut producer) = JsonBody::detached(payload, count, 8, None);
+        let mut held = Vec::new();
+        for _ in 0..count {
+            assert!(matches!(poll_body(&mut body), Poll::Pending));
+            let _ = poll_producer(&mut producer);
+            match poll_body(&mut body) {
+                Poll::Ready(Some(Ok(bytes))) => held.push(bytes),
+                other => panic!("expected a frame, got {other:?}"),
+            }
+        }
+        assert!(matches!(poll_body(&mut body), Poll::Pending));
+        assert!(matches!(poll_producer(&mut producer), Poll::Pending));
+        assert!(matches!(poll_body(&mut body), Poll::Pending));
+        let mut copied = Vec::new();
+        for frame in &held {
+            copied.extend_from_slice(frame);
+        }
+        drop(held.pop());
+        copied.extend(drive(&mut body, &mut producer, 8).unwrap());
+        assert_eq!(copied, expected.as_bytes(), "count {count}");
+    }
 }
 
 #[test]
 fn producer_dropped_early_stops_and_returns_the_buffer() {
-    let pool = BufferPool::lazy(1, 8);
-    let (mut body, producer) = JsonBody::detached("hi".to_owned(), Arc::clone(&pool), None);
+    let (mut body, producer) = JsonBody::detached("hi".to_owned(), 1, 8, None);
+    let permits = body.permits();
     assert!(matches!(poll_body(&mut body), Poll::Pending));
     drop(producer);
     match poll_body(&mut body) {
@@ -258,7 +257,38 @@ fn producer_dropped_early_stops_and_returns_the_buffer() {
         other => panic!("expected SerializerStopped, got {other:?}"),
     }
     assert!(matches!(poll_body(&mut body), Poll::Ready(None)));
-    assert!(pool.acquire(pool.alloc_body_id(), Waker::noop()).is_some());
+    drop(body);
+    assert_eq!(permits.available_permits(), 1);
+}
+
+#[test]
+fn waiting_body_dropped_with_frames_held() {
+    struct W(AtomicBool);
+
+    impl std::task::Wake for W {
+        fn wake(self: Arc<Self>) {
+            self.0.store(true, Ordering::SeqCst);
+        }
+    }
+
+    let (mut body, mut producer) = JsonBody::detached("x".repeat(32), 1, 8, None);
+    assert!(matches!(poll_body(&mut body), Poll::Pending));
+    let _ = poll_producer(&mut producer);
+    let frame = match poll_body(&mut body) {
+        Poll::Ready(Some(Ok(bytes))) => bytes,
+        other => panic!("expected a frame, got {other:?}"),
+    };
+    let w = Arc::new(W(AtomicBool::new(false)));
+    let waker = Waker::from(Arc::clone(&w));
+    let mut cx = Context::from_waker(&waker);
+    assert!(Pin::new(&mut body).poll_frame(&mut cx).is_pending());
+    let permits = body.permits();
+    drop(waker);
+    drop(body);
+    drop(producer);
+    drop(frame);
+    assert_eq!(permits.available_permits(), 1);
+    assert_eq!(Arc::strong_count(&w), 1);
 }
 
 struct Flip {
@@ -280,8 +310,7 @@ fn mismatch(buffer_size: usize, long: bool) -> (JsonBody, Pin<Box<dyn Future<Out
         long: AtomicBool::new(long),
     };
     let expected = super::serialized_len(&value);
-    let pool = BufferPool::lazy(1, buffer_size);
-    let (body, producer) = JsonBody::detached(value, pool, Some(expected));
+    let (body, producer) = JsonBody::detached(value, 1, buffer_size, Some(expected));
     (body, producer, expected)
 }
 
@@ -329,78 +358,4 @@ fn sized_length_mismatch_modes() {
         other => panic!("exact-boundary mismatch should fail on the first chunk, got {other:?}"),
     }
     assert!(matches!(poll_body(&mut body), Poll::Ready(None)));
-}
-
-#[test]
-fn content_type_keeps_json_types_only() {
-    use reqwest::header::{HeaderMap, HeaderValue, CONTENT_TYPE};
-
-    fn apply(value: Option<&str>) -> HeaderValue {
-        let mut headers = HeaderMap::new();
-        if let Some(value) = value {
-            headers.insert(CONTENT_TYPE, HeaderValue::try_from(value).unwrap());
-        }
-        super::set_json_content_type(&mut headers);
-        headers.get(CONTENT_TYPE).unwrap().clone()
-    }
-
-    assert_eq!(apply(None), "application/json");
-    assert_eq!(apply(Some("application/json")), "application/json");
-    assert_eq!(apply(Some("Application/JSON")), "Application/JSON");
-    assert_eq!(
-        apply(Some("application/json; charset=utf-8")),
-        "application/json; charset=utf-8"
-    );
-    assert_eq!(
-        apply(Some("application/vnd.custom+json")),
-        "application/vnd.custom+json"
-    );
-    assert_eq!(
-        apply(Some("application/vnd.api+json; charset=utf-8")),
-        "application/vnd.api+json; charset=utf-8"
-    );
-    assert_eq!(
-        apply(Some("multipart/form-data; boundary=abc")),
-        "application/json"
-    );
-    assert_eq!(
-        apply(Some("application/x-www-form-urlencoded")),
-        "application/json"
-    );
-    assert_eq!(apply(Some("text/plain")), "application/json");
-    assert_eq!(apply(Some("+json")), "application/json");
-    assert_eq!(apply(Some("application/+json")), "application/json");
-    assert_eq!(
-        apply(Some("text/plain, application/x+json")),
-        "application/json"
-    );
-    assert_eq!(apply(Some("application/x+json")), "application/x+json");
-
-    let mut headers = HeaderMap::new();
-    headers.append(CONTENT_TYPE, HeaderValue::from_static("application/json"));
-    headers.append(
-        CONTENT_TYPE,
-        HeaderValue::from_static("application/vnd.custom+json"),
-    );
-    super::set_json_content_type(&mut headers);
-    let kept: Vec<_> = headers.get_all(CONTENT_TYPE).iter().collect();
-    assert_eq!(
-        kept,
-        [
-            &HeaderValue::from_static("application/json"),
-            &HeaderValue::from_static("application/vnd.custom+json"),
-        ]
-    );
-
-    let mut mixed = HeaderMap::new();
-    mixed.append(CONTENT_TYPE, HeaderValue::from_static("application/json"));
-    mixed.append(CONTENT_TYPE, HeaderValue::from_static("text/plain"));
-    super::set_json_content_type(&mut mixed);
-    assert_eq!(mixed.get(CONTENT_TYPE).unwrap(), "application/json");
-    assert_eq!(mixed.get_all(CONTENT_TYPE).iter().count(), 1);
-
-    let mut opaque = HeaderMap::new();
-    opaque.insert(CONTENT_TYPE, HeaderValue::from_bytes(&[0xff]).unwrap());
-    super::set_json_content_type(&mut opaque);
-    assert_eq!(opaque.get(CONTENT_TYPE).unwrap(), "application/json");
 }

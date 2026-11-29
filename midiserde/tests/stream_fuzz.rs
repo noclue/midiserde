@@ -1,5 +1,5 @@
 //! Long-buffer streaming fuzz against real worker threads.
-#![cfg(all(feature = "reqwest", feature = "macros", feature = "base64"))]
+#![cfg(all(feature = "stream", feature = "macros", feature = "base64"))]
 
 use std::collections::VecDeque;
 use std::pin::Pin;
@@ -10,10 +10,10 @@ use std::time::{Duration, Instant};
 
 use http_body::Body as _;
 use midiserde::json;
-use midiserde::reqwest::{serialized_len, BodySerializer, JsonBody, StreamError};
+use midiserde::stream::{serialized_len, BodySerializer, JsonBody, StreamError};
 use miniserde::ser::Serialize;
 
-#[path = "support/reqwest_fuzz_gen.rs"]
+#[path = "support/stream_fuzz_gen.rs"]
 mod gen;
 
 use gen::{FuzzValue, Sched, LONG_BUFFERS};
@@ -78,13 +78,7 @@ fn park_until(park: &Park) {
     }
 }
 
-fn drive(
-    ser: &BodySerializer,
-    body: &mut JsonBody,
-    buffer_size: usize,
-    buffer_count: usize,
-    sched: Sched,
-) -> Vec<u8> {
+fn drive(body: &mut JsonBody, buffer_size: usize, buffer_count: usize, sched: Sched) -> Vec<u8> {
     let park = Arc::new(Park {
         thread: std::thread::current(),
         woke: AtomicBool::new(false),
@@ -97,17 +91,10 @@ fn drive(
     loop {
         spins += 1;
         assert!(spins < 1_000_000, "serializer made no progress");
+        // Every buffer is held, so the next poll cannot acquire one.
         if !body.is_end_stream() && held.len() == buffer_count {
-            park.woke.store(false, Ordering::SeqCst);
-            let before = ser.__pending_count();
             match poll_body(body, &waker) {
-                Poll::Pending => {
-                    assert!(
-                        ser.__pending_count() > before,
-                        "a full pool must fail to acquire"
-                    );
-                    release(&mut held, sched, &mut tick);
-                }
+                Poll::Pending => release(&mut held, sched, &mut tick),
                 other => {
                     panic!("expected Pending while {buffer_count} frames are held, got {other:?}")
                 }
@@ -118,7 +105,6 @@ fn drive(
             break;
         }
         park.woke.store(false, Ordering::SeqCst);
-        let before = ser.__pending_count();
         match poll_body(body, &waker) {
             Poll::Ready(None) => {
                 assert!(!out.is_empty(), "json body produced no bytes");
@@ -129,14 +115,8 @@ fn drive(
                 accept(&mut out, &mut held, body, bytes, buffer_size);
                 spins = 0;
             }
-            Poll::Pending => {
-                if ser.__pending_count() > before {
-                    assert!(!held.is_empty(), "pool empty with no frames held");
-                    release(&mut held, sched, &mut tick);
-                    continue;
-                }
-                park_until(&park);
-            }
+            // Fewer frames are held, so Pending means the producer has not replied.
+            Poll::Pending => park_until(&park),
         }
     }
     drop(held);
@@ -174,11 +154,11 @@ where
         .buffer_size(buffer_size)
         .build();
     let mut body = if sized {
-        ser.to_sized_http_body(value)
+        ser.to_sized_body(value)
     } else {
-        ser.to_http_body(value)
+        ser.to_body(value)
     };
-    let got = drive(&ser, &mut body, buffer_size, buffer_count, sched);
+    let got = drive(&mut body, buffer_size, buffer_count, sched);
     assert_eq!(got, expected.as_bytes());
     serde_json::from_slice::<serde_json::Value>(&got).unwrap_or_else(|err| {
         panic!(
