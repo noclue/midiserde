@@ -22,10 +22,13 @@
 //! length is not.
 //!
 //! `Drop` for `T` runs on a worker thread, including when the body is dropped
-//! without being read. Those threads use the platform's default stack, which
-//! is smaller than the main thread on some systems, and `LocalPoolHandle`
-//! cannot set a stack size. A deeply nested value that drops safely on the
-//! main thread can overflow the worker stack and abort the process.
+//! without being read. Worker stacks use Rust's default size for spawned
+//! threads, not a platform default. It is normally 2 MiB, which can be smaller
+//! than the main thread's stack, and `LocalPoolHandle` cannot set it. The
+//! `RUST_MIN_STACK` environment variable changes it. Set that variable before
+//! the program starts, because later changes may be ignored. A deeply nested
+//! value that drops safely on the main thread can overflow a worker stack and
+//! abort the process.
 //!
 //! A slow or blocking `Serialize` or `Drop` stalls every other producer on its
 //! worker. Buffers already queued to those producers stay checked out until the
