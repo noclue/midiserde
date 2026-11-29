@@ -2,6 +2,9 @@
 
 [graph]
 all-features = true
+# Unpublished workspace members, such as `midiserde_examples`, are not checked;
+# the published crate and its dev-dependencies still are.
+exclude-unpublished = true
 
 [advisories]
 ignore = [

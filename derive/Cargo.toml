@@ -1,13 +1,12 @@
 [package]
 name = "midi-internal"
-version = "0.1.2"
+version = "0.1.3"
 edition = "2021"
 authors = ["Kiril Karaatanasov <karaatanasov@gmail.com>"]
 license = "Apache-2.0"
 description = "Derive macros for midiserde. Use the re-exports from the midiserde crate instead."
 documentation = "https://docs.rs/midiserde"
 repository = "https://codeberg.org/noclue/midiserde"
-homepage = "https://codeberg.org/noclue/midiserde"
 
 [lib]
 proc-macro = true

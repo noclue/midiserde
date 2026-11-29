@@ -1,60 +1,16 @@
-//! Streaming JSON serialization into an [`http_body::Body`].
+//! Streams a [`Serialize`](miniserde::Serialize) value as JSON into an
+//! [`http_body::Body`], in fixed-size chunks, while the transport sends them.
+//! Each body keeps at most `buffer_count × buffer_size` of that serialized
+//! output alive at once, 64 KiB by default, whatever the payload size.
 //!
 //! Requires the `stream` feature and Rust 1.85. Any
 //! [`Serialize`](miniserde::Serialize) `+ Send + 'static` value can be streamed.
-//! `Serialize` and `Drop` for that value run on a worker thread, so the
-//! iterator they build does not have to be `Send` or `Sync`. The caller's
-//! thread-locals and tracing span are not on that thread. The worker has its
-//! own single-threaded Tokio runtime: `Handle::current()` and `tokio::spawn`
-//! use that runtime, and `block_on` panics there. Do not spawn work from
-//! `Serialize`, and do not wait there for another streaming body.
 //!
-//! `T` is dropped on the worker, asynchronously, possibly after the body is
-//! dropped or the response has arrived. At process exit a value still held by
-//! a producer may never be dropped.
+//! # Quick start
 //!
-//! A panic while streaming becomes [`StreamError::SerializerStopped`] on the
-//! body. A panic during the [`serialized_len`] pre-pass still reaches the
-//! caller. The first `poll_frame` that obtains a buffer normally returns
-//! `Pending`. For a sized body the length pass and the stream run on different
-//! threads. Only a length change is detected, and it ends in
-//! [`StreamError::LengthMismatch`]. Output that changes but keeps the same
-//! length is not.
-//!
-//! `Drop` for `T` runs on a worker thread, including when the body is dropped
-//! without being read. Worker stacks use Rust's default size for spawned
-//! threads, not a platform default. It is normally 2 MiB, which can be smaller
-//! than the main thread's stack, and `LocalPoolHandle` cannot set it. The
-//! `RUST_MIN_STACK` environment variable changes it. Set that variable before
-//! the program starts, because later changes may be ignored. A deeply nested
-//! value that drops safely on the main thread can overflow a worker stack and
-//! abort the process.
-//!
-//! A slow or blocking `Serialize` or `Drop` stalls every other producer on its
-//! worker. Buffers already queued to those producers stay checked out until the
-//! worker runs again, including buffers queued to bodies that have been
-//! dropped.
-//!
-//! The library starts background threads and never joins them. The shared worker
-//! pool is created on the first one-shot call or the first [`BodySerializer::new`]
-//! / [`BodySerializerBuilder::build`] that does not set a worker count, and it
-//! lives until the process exits. Creating a pool blocks the caller, and
-//! panics if a thread cannot be started. Do not use these types after
-//! `fork()`: the child does not have the worker threads, and a body can stay
-//! pending.
-//!
-//! # Framing
-//!
-//! [`to_body`] omits an upfront length. The body has no exact size hint, so an
-//! HTTP/1.1 transport sends it chunked. [`to_sized_body`] has an exact size
-//! hint from an upfront [`serialized_len`] pass, so the transport sets
-//! `Content-Length`. The sized constructors walk the value twice
-//! (`skip_serializing_if` and `with` adapters run twice). If the second pass
-//! has a different length, the stream ends with [`StreamError::LengthMismatch`]
-//! instead of a short body. A change that keeps the same length is not
-//! reported.
-//!
-//! `JsonBody` works with any consumer of `http_body::Body`, such as `reqwest` or `axum`.
+//! ```toml
+//! midiserde = { version = "0.1", features = ["stream"] }
+//! ```
 //!
 //! ```no_run
 //! # async fn example(client: reqwest::Client, value: Vec<u32>) -> Result<(), reqwest::Error> {
@@ -73,8 +29,45 @@
 //! ```
 //!
 //! ```ignore
-//! // In an axum handler. The `hyper_server_streams_an_axum_body` test covers this.
+//! // In an axum handler:
 //! ([(CONTENT_TYPE, "application/json")], axum::body::Body::new(ser.to_body(value)))
+//! ```
+//!
+//! `JsonBody` works with any consumer of `http_body::Body`, such as `reqwest` or `axum`.
+//! The `stream_axum` and `stream_reqwest` examples in the repository are complete programs.
+//! A longer guide is at <https://noclue.codeberg.page/midiserde/stream.html>.
+//!
+//! # Chunked or sized
+//!
+//! [`to_body`] omits an upfront length. The body has no exact size hint, so an
+//! HTTP/1.1 transport sends it chunked. [`to_sized_body`] has an exact size
+//! hint from an upfront [`serialized_len`] pass, so the transport sets
+//! `Content-Length`. Use a sized body when the receiver needs `Content-Length`
+//! (some object stores and proxies do), or when you want a length check.
+//! The sized constructors walk the value twice
+//! (`skip_serializing_if` and `with` adapters run twice). If the second pass
+//! has a different length, the stream ends with [`StreamError::LengthMismatch`]
+//! instead of a short body. A change that keeps the same length is not
+//! reported. For a sized body the length pass and the stream run on different
+//! threads.
+//!
+//! # Configuration
+//!
+//! | Setting | Default | What it bounds | When to change it |
+//! |---|---|---|---|
+//! | [`buffer_count`](BodySerializerBuilder::buffer_count) | [`DEFAULT_BUFFER_COUNT`] (2) | Live output chunks of one body | Raise it when the transport queues frames. 2 is enough when each frame is dropped after it is written. |
+//! | [`buffer_size`](BodySerializerBuilder::buffer_size) | [`DEFAULT_BUFFER_SIZE`] (32 KiB) | Bytes reserved for each chunk | 16 KiB to 256 KiB keeps one poll short. A larger chunk means fewer frames and fewer polls. |
+//! | [`worker_count`](BodySerializerBuilder::worker_count) | Shared pool, at most [`MAX_DEFAULT_WORKER_COUNT`] | Worker threads for this serializer's bodies | Give slow `Serialize` or `Drop` values their own workers so they do not delay other bodies. |
+//!
+//! ```
+//! use midiserde::stream::BodySerializer;
+//!
+//! let ser = BodySerializer::builder()
+//!     .buffer_count(2)
+//!     .buffer_size(64 * 1024)
+//!     .worker_count(1)
+//!     .build();
+//! let _body = ser.to_body(vec![1_u32, 2, 3]);
 //! ```
 //!
 //! # Output buffers and memory
@@ -85,7 +78,8 @@
 //! new allocation of [`BodySerializerBuilder::buffer_size`] bytes; nothing is
 //! reused. Output buffers therefore use at most `buffer_count × buffer_size`
 //! per body, which is 64 KiB (2 × 32 KiB) by default. The one-shot functions
-//! use the defaults.
+//! use the defaults. That 64 KiB is the serialized output, not the value being
+//! serialized.
 //! That limit does not include one `Box<dyn Seq>` or `Box<dyn Map>` per nesting
 //! level, or the overhead of each body's task and channels, which is several KiB
 //! per body.
@@ -126,6 +120,59 @@
 //! limit memory. This is behavior observed with hyper over plain HTTP/1.1;
 //! HTTP/2 and TLS were not tested. A larger `buffer_count` raises how much
 //! buffer memory a slow upload can keep.
+//!
+//! # Errors
+//!
+//! A panic while streaming becomes [`StreamError::SerializerStopped`] on the
+//! body. A panic during the [`serialized_len`] pre-pass still reaches the
+//! caller. Only a length change is detected, and it ends in
+//! [`StreamError::LengthMismatch`]. Output that changes but keeps the same
+//! length is not.
+//!
+//! A chunked body that fails sends no final chunk, so the peer sees a cut-off
+//! body. A sized body that fails falls short of its `Content-Length`. Either
+//! way the transport reports an error and the request or response fails.
+//!
+//! # Threads and runtime
+//!
+//! `Serialize` and `Drop` for the value run on a worker thread, so the iterator
+//! they build does not have to be `Send` or `Sync`. The caller's thread-locals
+//! and tracing span are not on that thread. The worker has its own
+//! single-threaded Tokio runtime: `Handle::current()` and `tokio::spawn` use
+//! that runtime, and `block_on` panics there. Do not spawn work from
+//! `Serialize`, and do not wait there for another streaming body.
+//!
+//! `T` is dropped on the worker, asynchronously, possibly after the body is
+//! dropped or the response has arrived. At process exit a value still held by
+//! a producer may never be dropped.
+//!
+//! `Drop` for `T` runs on a worker thread, including when the body is dropped
+//! without being read. Worker stacks use Rust's default size for spawned
+//! threads, not a platform default. It is normally 2 MiB, which can be smaller
+//! than the main thread's stack, and `LocalPoolHandle` cannot set it. The
+//! `RUST_MIN_STACK` environment variable changes it. Set that variable before
+//! the program starts, because later changes may be ignored. A deeply nested
+//! value that drops safely on the main thread can overflow a worker stack and
+//! abort the process.
+//!
+//! A slow or blocking `Serialize` or `Drop` stalls every other producer on its
+//! worker. Buffers already queued to those producers stay checked out until the
+//! worker runs again, including buffers queued to bodies that have been
+//! dropped.
+//!
+//! The first `poll_frame` that obtains a buffer normally returns `Pending`.
+//!
+//! The library starts background threads and never joins them. The shared worker
+//! pool is created on the first one-shot call or the first [`BodySerializer::new`]
+//! / [`BodySerializerBuilder::build`] that does not set a worker count, and it
+//! lives until the process exits. Creating a pool blocks the caller, and
+//! panics if a thread cannot be started. Do not use these types after
+//! `fork()`: the child does not have the worker threads, and a body can stay
+//! pending.
+//!
+//! This module does not support `wasm32`: the workers are operating-system
+//! threads. A crate that also targets `wasm32` enables `stream` only for other
+//! targets.
 
 #![deny(unsafe_code)]
 
@@ -202,6 +249,7 @@ where
 /// allocates one.
 ///
 /// The body has no exact size hint, so an HTTP/1.1 transport sends it chunked.
+/// See [Chunked or sized](crate::stream#chunked-or-sized).
 ///
 /// # Panics
 ///
@@ -222,6 +270,7 @@ where
 
 /// Like [`to_body`], but has an exact size hint from an upfront [`serialized_len`] pass, so the transport sets `Content-Length`.
 ///
+/// See [Chunked or sized](crate::stream#chunked-or-sized).
 /// The value is walked twice. Wrap construction in `tokio::task::spawn_blocking`
 /// when that pre-scan is large enough to matter. A value whose second pass has
 /// a different length fails with [`StreamError::LengthMismatch`] instead of
@@ -247,8 +296,18 @@ where
 
 /// Reusable, shareable settings and worker threads for streaming bodies.
 ///
+/// Use one instead of the one-shot functions for custom settings, dedicated
+/// workers, or a serializer the application keeps and clones.
+///
 /// It holds no output buffers: each body it builds has its own. Clones share
 /// the settings and the workers.
+///
+/// ```
+/// use midiserde::stream::BodySerializer;
+///
+/// let ser = BodySerializer::new();
+/// let _body = ser.to_body(vec![1_u32, 2, 3]);
+/// ```
 #[derive(Clone)]
 pub struct BodySerializer {
     buffer_count: usize,
@@ -297,6 +356,7 @@ impl BodySerializer {
     /// Stream `value` using these settings and workers.
     ///
     /// The body has no exact size hint, so an HTTP/1.1 transport sends it chunked.
+    /// See [Chunked or sized](crate::stream#chunked-or-sized).
     pub fn to_body<T>(&self, value: T) -> JsonBody
     where
         T: miniserde::Serialize + Send + 'static,
@@ -311,6 +371,8 @@ impl BodySerializer {
     }
 
     /// Like [`Self::to_body`], but has an exact size hint from an upfront [`serialized_len`] pass, so the transport sets `Content-Length`.
+    ///
+    /// See [Chunked or sized](crate::stream#chunked-or-sized).
     pub fn to_sized_body<T>(&self, value: T) -> JsonBody
     where
         T: miniserde::Serialize + Send + 'static,

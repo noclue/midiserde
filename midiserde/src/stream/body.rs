@@ -45,6 +45,7 @@ impl Chunk {
 
 /// Streaming JSON body.
 ///
+/// Attach it as in the [quick start](crate::stream#quick-start).
 /// The value is owned by a producer task pinned to one worker thread.
 /// `poll_frame` only exchanges chunks with that task.
 pub struct JsonBody {

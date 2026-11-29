@@ -1,10 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.1.3
 
 ### Improvements
 
-- **`reqwest` feature**: stream a `Serialize + Send + 'static` value as a `reqwest::Body`. Serialization and `Drop` run on a worker thread, so the iterator does not have to be `Send`. The feature requires Rust 1.85 or later. Some transitive crates declare a higher floor (`icu_normalizer` 2.4.0, reached through `url`, declares 1.88), so a 1.85 user may need older versions of those. It does not support `wasm32`, and the `full` feature does not include it. Output buffering is limited per body, to `buffer_count × buffer_size` (64 KiB by default), with no total limit across bodies.
+- **`stream` feature**: stream a `Serialize + Send + 'static` value as JSON into an `http_body::Body` (`JsonBody`) for reqwest, axum, and hyper. `to_body` sends a chunked body; `to_sized_body` sets `Content-Length` after one length pass. `BodySerializer` holds buffer settings and worker threads and can be cloned and reused. Output buffering is limited per body to `buffer_count × buffer_size` (64 KiB by default), with no total limit across bodies. Serialization and `Drop` run on a worker thread, so the iterators `Serialize` builds do not have to be `Send`. The feature requires Rust 1.85 and does not support `wasm32`. The `full` feature does not include it.
 
 ## 0.1.2
 
