@@ -56,7 +56,7 @@
 //! | Setting | Default | What it bounds | When to change it |
 //! |---|---|---|---|
 //! | [`buffer_count`](BodySerializerBuilder::buffer_count) | [`DEFAULT_BUFFER_COUNT`] (2) | Live output chunks of one body | Raise it when the transport queues frames. 2 is enough when each frame is dropped after it is written. |
-//! | [`buffer_size`](BodySerializerBuilder::buffer_size) | [`DEFAULT_BUFFER_SIZE`] (32 KiB) | Bytes reserved for each chunk | 16 KiB to 256 KiB keeps one poll short. A larger chunk means fewer frames and fewer polls. |
+//! | [`buffer_size`](BodySerializerBuilder::buffer_size) | [`DEFAULT_BUFFER_SIZE`] (32 KiB) | Bytes in each chunk, so the size of each frame | Larger means fewer frames and fewer handoffs to the worker, at the cost of more memory per body. It does not change how long `poll_frame` takes: the worker fills chunks, and `poll_frame` only passes them along. |
 //! | [`worker_count`](BodySerializerBuilder::worker_count) | Shared pool, at most [`MAX_DEFAULT_WORKER_COUNT`] | Worker threads for this serializer's bodies | Give slow `Serialize` or `Drop` values their own workers so they do not delay other bodies. |
 //!
 //! ```
@@ -99,10 +99,13 @@
 //! holder of the frame's `Bytes` has dropped it. A body that is not polled can
 //! also keep one filled chunk until it is polled or dropped.
 //!
-//! Holding all of a body's buffers stalls **that body**. So `Body::collect`,
-//! which holds every frame, waits forever when the output needs more than
-//! `buffer_count` frames. This includes bodies from [`to_body`]. The same
-//! applies to middleware or tests that buffer a whole request body.
+//! Holding all of a body's buffers stalls **that body**. So `Body::collect`
+//! and `axum::body::to_bytes`, which hold every frame, wait forever when the
+//! output needs more than `buffer_count` frames. This includes bodies from
+//! [`to_body`]. The same applies to middleware that buffers a whole body, and
+//! to handler tests that read a response that way. hyper, and so axum and
+//! reqwest, drops each frame once it is written, so sending is not affected.
+//! In a test, read with `BodyExt::frame` and drop each frame after copying it.
 //!
 //! ## Buffers and values can outlive a request
 //!
@@ -203,7 +206,11 @@ pub enum StreamError {
     LengthMismatch {
         /// Byte count from the upfront [`serialized_len`] pass.
         expected: u64,
-        /// Bytes written before the mismatch was detected.
+        /// Bytes the second pass produced when the mismatch was detected. This
+        /// includes the chunk that revealed the mismatch, which is not sent, so
+        /// the peer received fewer bytes than this. A short output is counted
+        /// in full; a long one is counted up to the end of the first chunk that
+        /// passes `expected`.
         actual: u64,
     },
     /// The producer ended before finishing.
@@ -219,7 +226,7 @@ impl fmt::Display for StreamError {
         match self {
             Self::LengthMismatch { expected, actual } => write!(
                 f,
-                "JSON stream length mismatch: expected {expected} bytes, streamed {actual}"
+                "JSON stream length mismatch: expected {expected} bytes, produced {actual}"
             ),
             Self::SerializerStopped => {
                 f.write_str("JSON serializer stopped before the body was complete")
@@ -405,10 +412,15 @@ impl BodySerializerBuilder {
         self
     }
 
-    /// Capacity in bytes of each buffer. [`BodySerializerBuilder::build`] panics if this is `0`.
+    /// Capacity in bytes of each buffer, which is also the size of each frame
+    /// except the last. The default is 32 KiB.
     ///
-    /// Each `poll_frame` fills up to one buffer before yielding. `16 KiB..=256 KiB`
-    /// keeps a single poll from stalling a cooperative task. The default is 32 KiB.
+    /// The worker thread fills one buffer per handoff; `poll_frame` only
+    /// exchanges buffers with it, so this does not change how long a poll
+    /// takes. A larger buffer means fewer frames and handoffs, and more memory
+    /// per body (`buffer_count × buffer_size`).
+    ///
+    /// [`BodySerializerBuilder::build`] panics if this is `0` or above `isize::MAX`.
     pub fn buffer_size(mut self, bytes: usize) -> Self {
         self.buffer_size = bytes;
         self
@@ -433,11 +445,18 @@ impl BodySerializerBuilder {
     ///
     /// # Panics
     ///
-    /// Panics if `buffer_count`, `buffer_size`, or `worker_count` is `0`, or if
-    /// a worker thread cannot be created.
+    /// Panics if `buffer_count`, `buffer_size`, or `worker_count` is `0`, if
+    /// `buffer_size` is above `isize::MAX`, or if a worker thread cannot be
+    /// created.
     pub fn build(self) -> BodySerializer {
         assert!(self.buffer_count > 0, "buffer_count must be non-zero");
         assert!(self.buffer_size > 0, "buffer_size must be non-zero");
+        // `Vec::with_capacity` in `poll_frame` would otherwise panic on the
+        // transport's task instead of here.
+        assert!(
+            self.buffer_size <= isize::MAX as usize,
+            "buffer_size must be at most isize::MAX"
+        );
         assert!(
             self.worker_count != Some(0),
             "worker_count must be non-zero"

@@ -262,7 +262,7 @@ pub enum StreamError {
 
 `StreamError` implements `std::error::Error`, with these `Display` messages:
 
-- `LengthMismatch`: `JSON stream length mismatch: expected {expected} bytes, streamed {actual}` (unchanged).
+- `LengthMismatch`: `JSON stream length mismatch: expected {expected} bytes, produced {actual}`.
 - `SerializerStopped`: `JSON serializer stopped before the body was complete`.
 
 The wasm fallback constructs neither variant. This needs no `allow(dead_code)`: the compiler does not report unconstructed variants of a public, exported enum (checked with a wasm Clippy probe). The wasm-only `allow` that commit `a15a670` has on `length_mismatch` goes away with that constructor.

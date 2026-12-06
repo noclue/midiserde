@@ -49,7 +49,8 @@ impl Chunk {
 /// The value is owned by a producer task pinned to one worker thread.
 /// `poll_frame` only exchanges chunks with that task.
 pub struct JsonBody {
-    jobs: mpsc::Sender<Chunk>,
+    /// `None` once the body has ended, so a parked producer exits and drops the value.
+    jobs: Option<mpsc::Sender<Chunk>>,
     replies: mpsc::Receiver<Filled>,
     permits: PollSemaphore,
     buffer_size: usize,
@@ -124,7 +125,7 @@ impl JsonBody {
         expected_total: Option<u64>,
     ) -> Self {
         Self {
-            jobs,
+            jobs: Some(jobs),
             replies,
             permits,
             buffer_size,
@@ -157,6 +158,16 @@ const _: fn() = || {
     assert_auto::<JsonBody>();
 };
 
+impl JsonBody {
+    /// Ends the body with `err`. Dropping the job sender lets a producer parked
+    /// on it exit and drop the value now, not when the body is dropped.
+    fn fail(&mut self, err: StreamError) -> Poll<Option<Result<Frame<Bytes>, StreamError>>> {
+        self.done = true;
+        self.jobs = None;
+        Poll::Ready(Some(Err(err)))
+    }
+}
+
 impl http_body::Body for JsonBody {
     type Data = Bytes;
     type Error = StreamError;
@@ -176,16 +187,18 @@ impl http_body::Body for JsonBody {
                 buf: Vec::with_capacity(this.buffer_size),
                 _permit: permit,
             };
-            match this.jobs.try_send(chunk) {
+            let jobs = this
+                .jobs
+                .as_ref()
+                .expect("jobs is present until the body ends");
+            match jobs.try_send(chunk) {
                 Ok(()) => {}
                 Err(TrySendError::Closed(_)) => {
-                    this.done = true;
-                    return Poll::Ready(Some(Err(StreamError::SerializerStopped)));
+                    return this.fail(StreamError::SerializerStopped);
                 }
                 Err(TrySendError::Full(_)) => {
                     debug_assert!(false, "job channel full");
-                    this.done = true;
-                    return Poll::Ready(Some(Err(StreamError::SerializerStopped)));
+                    return this.fail(StreamError::SerializerStopped);
                 }
             }
             this.in_flight = true;
@@ -193,14 +206,13 @@ impl http_body::Body for JsonBody {
         match this.replies.poll_recv(cx) {
             Poll::Pending => Poll::Pending,
             Poll::Ready(None) => {
-                this.done = true;
                 this.in_flight = false;
-                Poll::Ready(Some(Err(StreamError::SerializerStopped)))
+                this.fail(StreamError::SerializerStopped)
             }
             Poll::Ready(Some(filled)) => {
                 this.in_flight = false;
                 this.done = filled.last;
-                this.emitted_bytes += filled.chunk.buf.len() as u64;
+                let total = this.emitted_bytes + filled.chunk.buf.len() as u64;
                 debug_assert!(
                     !filled.chunk.buf.is_empty(),
                     "fill_chunk returned an empty chunk before the body finished"
@@ -208,16 +220,18 @@ impl http_body::Body for JsonBody {
                 if let Some(expected) = this.expected_total {
                     // Once an `Ok` frame brings the total to `expected`, hyper
                     // is at EOF and drops the body without polling again.
-                    if this.emitted_bytes > expected
-                        || (this.emitted_bytes == expected) != this.done
-                    {
-                        this.done = true;
-                        let actual = this.emitted_bytes;
-                        return Poll::Ready(Some(Err(StreamError::LengthMismatch {
+                    if total > expected || (total == expected) != this.done {
+                        // `actual` includes the withheld chunk: it is what the
+                        // second pass produced, not what was sent.
+                        return this.fail(StreamError::LengthMismatch {
                             expected,
-                            actual,
-                        })));
+                            actual: total,
+                        });
                     }
+                }
+                this.emitted_bytes = total;
+                if this.done {
+                    this.jobs = None;
                 }
                 Poll::Ready(Some(Ok(Frame::data(Bytes::from_owner(filled.chunk)))))
             }

@@ -88,7 +88,7 @@ The string sits above the JSON size because a `String` grows by doubling and kee
 
 Three knobs, all on `BodySerializer`. The defaults are 2 chunks of 32 KiB, and the process-wide worker pool.
 
-`buffer_size` is how much one poll fills. 16 KiB to 256 KiB keeps that poll short. Larger chunks mean fewer polls. `buffer_count` is how many of those chunks one body may have alive. Two is enough when the transport drops each frame after writing it. More is how a stalled peer is allowed to hold more. `worker_count` gives one serializer its own threads. Use that when a value is slow to serialize or drop, including a `Serialize` that does blocking reads, so it does not stall every other body on the shared pool.
+`buffer_size` is how much the worker fills per handoff, and so the size of each frame. The poll itself only swaps chunks, so the size does not change how long it takes. Larger chunks mean fewer frames and handoffs, and more memory per body. `buffer_count` is how many of those chunks one body may have alive. Two is enough when the transport drops each frame after writing it. More is how a stalled peer is allowed to hold more. `worker_count` gives one serializer its own threads. Use that when a value is slow to serialize or drop, including a `Serialize` that does blocking reads, so it does not stall every other body on the shared pool.
 
 Keep one serializer in application state and clone it. The clone is the cheap object. The [chapter](./stream.md) has the longer version of this.
 

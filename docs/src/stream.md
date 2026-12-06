@@ -107,7 +107,7 @@ Build one `BodySerializer` when the application starts, keep it in state, and cl
 | Setting | Default | What it bounds | When to change it |
 |---|---|---|---|
 | `buffer_count` | 2 | Live chunks of one body | 2 is enough when the transport drops each frame after writing it. More lets a transport queue more, and raises what a stalled peer can hold. |
-| `buffer_size` | 32 KiB | Bytes in each new chunk | Larger means fewer frames and fewer polls. 16 KiB to 256 KiB keeps one poll short. |
+| `buffer_size` | 32 KiB | Bytes in each new chunk, so the size of each frame | Larger means fewer frames and fewer handoffs to the worker, and more memory per body. It does not change poll latency: the worker fills chunks, and `poll_frame` only passes them along. |
 | `worker_count` | Shared pool, at most 4 | Threads for this serializer only | Set it when some values are slow to serialize or drop, so they do not delay bodies on the shared pool. |
 
 Reading rows with blocking I/O inside `Serialize` stalls every other body on that worker. Give that serializer its own workers.
@@ -118,7 +118,39 @@ The per-body bound is `buffer_count × buffer_size` of serialized output, 64 KiB
 
 `send()` returns when the response headers arrive. The connection keeps running after that. On a stalled connection, where the server stops reading and leaves the socket open, the transport can keep the body's buffers and, if the last chunk has not been produced, the value. A client that stops reading a server response does the same. The value may be far larger than the buffers. Limiting only the requests in flight does not limit memory. This was observed with hyper over plain HTTP/1.1. HTTP/2 and TLS were not tested.
 
-`Body::collect`, and any consumer that holds every frame, waits forever once it holds `buffer_count` of them, because the body cannot allocate the next chunk until a held frame is dropped. Drain a frame before asking for the next if you are reading the body yourself.
+## What the body expects from its consumer
+
+A body has a fixed number of buffers: `buffer_count` chunks, two by default. The document usually needs many more chunks than that. A 1 GiB document is about 32,000 frames of 32 KiB, sent through the same two slots. That works only if whoever reads the body hands each frame back by dropping it once its bytes are handled. Then the body can fill the next chunk. A consumer that keeps every frame until the end never gets past `buffer_count` frames. It does not fail. It waits forever, because only a dropped frame wakes the body.
+
+The HTTP stacks this module is written for behave that way. hyper sits under both axum and reqwest. It asks the body for a frame only when its write buffer has room. It keeps a frame only until the bytes are written to the socket, and then drops it. While it waits for the next frame it keeps flushing what it already has, which frees more slots. Its write queue holds at most 16 frames and about 400 KiB. A slow peer therefore holds a frame or two for a while and then lets go. A peer that stops reading holds them until the connection ends, as described above. reqwest passes a streaming body straight to hyper without keeping a copy for retries, and axum hands a response body to hyper the same way. This was read from hyper 1.13, reqwest 0.13 and axum 0.8.
+
+The consumers that do not let go are the ones that read a whole body into memory in the same process:
+
+- `axum::body::to_bytes`, which is `http_body_util::Limited` plus `collect`.
+- `http_body_util::BodyExt::collect`, which keeps every frame in a list until the end.
+- Middleware or tower layers that buffer a whole response or request body, for example to log it, sign it or retry it.
+
+They hang once the JSON is larger than `buffer_count × buffer_size`, 64 KiB by default. Below that size they work, so a small test can pass while production-sized data hangs.
+
+This is not a problem for the side that receives over a network. A server that reads an upload with `Json`, `Bytes` or `to_bytes` collects hyper's own incoming buffers, on the far side of the socket. The client's hyper has already written and dropped our frames. The `stream_reqwest` example does exactly that.
+
+It comes up in handler tests, where the response body is read in the same process. Read the body frame by frame, copy each frame, and drop it before you ask for the next:
+
+```rust,ignore
+use http_body_util::BodyExt;
+
+async fn read_all(mut body: axum::body::Body) -> Vec<u8> {
+    let mut out = Vec::new();
+    while let Some(frame) = body.frame().await {
+        if let Ok(data) = frame.unwrap().into_data() {
+            out.extend_from_slice(&data);
+        } // `data` drops here, and the body can fill its next chunk.
+    }
+    out
+}
+```
+
+Raising `buffer_count` only moves the threshold, and it raises what every stalled connection can hold, so it is not the fix. A consumer of your own, such as a proxy, a body wrapper or a custom transport, should hold the same line hyper does: keep a bounded number of frames, and drop each one once its bytes are handled.
 
 ## Errors
 

@@ -210,9 +210,9 @@ impl<P> std::ops::Deref for Shared<P>
 where
     P: std::ops::Deref,
 {
-    type Target = P;
+    type Target = P::Target;
 
-    fn deref(&self) -> &P {
+    fn deref(&self) -> &P::Target {
         &self.0
     }
 }

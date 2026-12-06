@@ -124,6 +124,8 @@ fn one_byte_frames_match_miniserde() {
 #[test]
 fn shared_arc() {
     let shared = Shared(Arc::new(vec![1u8, 2, 3]));
+    let inner: &Vec<u8> = &shared;
+    assert_eq!(inner, &[1, 2, 3]);
     assert_json(shared, 3);
 }
 
@@ -358,4 +360,56 @@ fn sized_length_mismatch_modes() {
         other => panic!("exact-boundary mismatch should fail on the first chunk, got {other:?}"),
     }
     assert!(matches!(poll_body(&mut body), Poll::Ready(None)));
+}
+
+#[test]
+fn length_mismatch_releases_the_value() {
+    struct Tracked {
+        inner: Flip,
+        _alive: Arc<()>,
+    }
+    impl Serialize for Tracked {
+        fn begin(&self) -> Fragment<'_> {
+            self.inner.begin()
+        }
+    }
+    // The length pass sees `"ab"` (4 bytes), the second pass writes `"hello"`.
+    // Its first 4-byte chunk reaches `expected` without finishing, so the body
+    // fails on that chunk while the producer, mid-value, still holds it.
+    let alive = Arc::new(());
+    let value = Tracked {
+        inner: Flip {
+            long: AtomicBool::new(false),
+        },
+        _alive: Arc::clone(&alive),
+    };
+    let expected = super::serialized_len(&value);
+    assert_eq!(expected, 4);
+    let (mut body, mut producer) = JsonBody::detached(value, 2, 4, Some(expected));
+    let err = drive(&mut body, &mut producer, 4).unwrap_err();
+    assert!(matches!(
+        err,
+        StreamError::LengthMismatch {
+            expected: 4,
+            actual: 4
+        }
+    ));
+    assert_eq!(
+        Arc::strong_count(&alive),
+        2,
+        "producer still holds the value"
+    );
+    // The body is kept around; its job sender is already gone, so the producer exits.
+    assert!(poll_producer(&mut producer).is_ready());
+    assert_eq!(Arc::strong_count(&alive), 1);
+    drop(body);
+}
+
+#[test]
+#[should_panic(expected = "buffer_size must be at most isize::MAX")]
+fn build_rejects_oversized_buffer() {
+    let _ = super::BodySerializer::builder()
+        .buffer_size(usize::MAX)
+        .worker_count(1)
+        .build();
 }
