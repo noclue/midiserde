@@ -67,7 +67,7 @@ The core already supports this. `SerializerState<'a>` borrows `&'a dyn Serialize
   - A body longer than `content-length` is rejected with `BodyLargerThanContentLength` (ureq-proto `client/sendbody.rs:51-58`).
   - A read error propagates with `?` and reaches the caller as `ureq::Error::Io` (`error.rs:31`). In chunked mode the terminating `0\r\n\r\n` is written only when a read returns `0`, so a failed body is never ended cleanly.
 - **Stops reading once the length is reached.** In sized mode ureq calls `can_proceed()` and stops once the declared length has been sent. It does **not** call `read` again to see `Ok(0)`. A reader whose output is too long must therefore fail **before** handing over the last declared byte, not after (§7.3).
-- **Redirects.** ureq never re-sends a request body: on 307/308 for a method with a body it does not follow the redirect (ureq-proto `client/redirect.rs:15-16`, `52-53`). The caller gets the redirect response. A non-replayable reader is therefore never read twice, and the helpers need no redirect handling.
+- **Redirects.** ureq never re-sends a request body: on 307/308 for a method with a body it does not follow the redirect (ureq-proto `client/redirect.rs:15-16`, `52-53`). `handle_redirect` then returns `Error::RedirectFailed` (`run.rs:604-620`), so the caller gets that error, not the redirect response. A non-replayable reader is therefore never read twice, and the helpers need no redirect handling.
 - **MSRV:** ureq 3.6 declares Rust 1.85.
 
 ### 4.2 tiny_http 0.12.0
@@ -312,7 +312,7 @@ pub trait RequestBuilderExt {
     /// Chunked JSON body.
     fn send_json_stream<T: Serialize + ?Sized>(self, value: &T)
         -> Result<::ureq::http::Response<::ureq::Body>, ::ureq::Error>;
-    /// Sized JSON body with `Content-Length` from `serialized_len`.
+    /// Sized JSON body with `Content-Length` from one length pass.
     fn send_json_stream_sized<T: Serialize + ?Sized>(self, value: &T)
         -> Result<::ureq::http::Response<::ureq::Body>, ::ureq::Error>;
 }
@@ -320,29 +320,28 @@ pub trait RequestBuilderExt {
 impl RequestBuilderExt for ::ureq::RequestBuilder<::ureq::typestate::WithBody> { /* ... */ }
 ```
 
-The implementation: read the existing headers with `headers_ref()`, apply the table below, build a `JsonReader` on the stack, then `self.send(SendBody::from_reader(&mut reader))`. `headers_ref()` returns `None` when the builder already holds an error. Then skip the header checks and call `send` without the length pass, so ureq reports its own error.
+**The helpers own the framing.** They do not interpret framing headers the caller has already set. ureq decides whether framing is already set with its own parser: the first value only, no trimming (`util.rs:377-391`), and a case-sensitive `contains("chunked")` for `transfer-encoding`. ureq-proto then frames the body with a different parser that trims spaces and tabs (`parse_content_length_value`, `body.rs:580-592`). Any rule of ours that accepts a caller's value can disagree with one of them. For example, `content-length: "42 "` matches after trimming, but ureq does not see it as a length and adds `Transfer-Encoding: chunked` beside it, which ureq-proto then rejects as conflicting. So the presence of either header is an error, whatever its value:
 
-**Headers already set on the builder** (checked case-insensitively):
-
-| Header | `send_json_stream` (chunked) | `send_json_stream_sized` |
+| Header already on the builder | `send_json_stream` (chunked) | `send_json_stream_sized` |
 |---|---|---|
 | `content-type` absent | set `application/json` | set `application/json` |
 | `content-type` present | keep it | keep it |
-| `content-length` absent | nothing | set it from `serialized_len` |
-| `content-length` present | **error**: ureq would send our unchecked reader with the caller's length | equal to `serialized_len`: keep it. Different: **error** |
-| `transfer-encoding` present | keep it if it is `chunked`, otherwise **error** | **error**: conflicts with `Content-Length` |
+| `content-length` present, any value | **error** | **error** |
+| `transfer-encoding` present, any value | **error** | **error** |
 
-**How the headers are read:**
-- Use `headers.get_all(name)`, not `get`, because `RequestBuilder::header` appends. More than one `content-length` or `transfer-encoding` value is an **error**.
-- `content-length` is compared as a number: trim it and `parse::<u64>()`, as ureq does (`util.rs:387-390`). A value that is not UTF-8 or does not parse is an **error**.
-- "`chunked`" means exactly one `transfer-encoding` value whose trimmed text is `chunked`, compared case-insensitively. A list such as `gzip, chunked` is an **error**.
-- `send_json_stream_sized` checks every header **before** the `serialized_len` walk, so an invalid request never walks a large value.
+A caller who needs their own framing uses the manual recipe below.
+
+**Steps.**
+1. `headers_ref()`. If it is `None`, the builder already holds an error: call `send` with the reader at once, without the length pass, so ureq reports its own error.
+2. Check the table above. The checks only test whether a header exists (`contains_key`), so an invalid request never walks the value.
+3. Chunked: `JsonReader::new(value)`. Sized: `JsonReader::sized(value)`, then set `content-length` from `reader.content_length()`. **That is the only length pass.** Do not call `serialized_len` as well, or the value is walked twice before streaming.
+4. `self.send(SendBody::from_reader(&mut reader))`.
 
 Each **error** is returned before anything is sent, as `::ureq::Error::Io(io::Error::new(ErrorKind::InvalidInput, "…"))`. ureq has no user-error variant. The message names the header.
 
 - A length change reaches the caller as `::ureq::Error::Io` with `InvalidData` (§7.3), and the inner error downcasts to `LengthMismatch`.
 - `send_json_stream_sized` runs the length pass before connecting. A panic there leaves the call before any I/O.
-- 307/308 redirects need nothing: ureq does not follow them for requests with a body (§4.1).
+- 307/308 redirects need no handling in the helpers. ureq does not follow them for requests with a body, so the reader is never read twice. The caller gets `::ureq::Error::RedirectFailed`, not the redirect response (§4.1).
 - Without the feature, the same works by hand, and the docs show it:
 
 ```rust
@@ -452,7 +451,8 @@ All commands are collected in a new `scripts/check.sh`. The repository has no CI
 Then, in-process round trips over `127.0.0.1`:
 - ureq client → tiny_http server, both using midiserde, with both framings. One test exercises both helpers.
 - ureq client → the hyper test server, and reqwest client → tiny_http server, so neither side is only tested against midiserde.
-- ureq header table (§8): every error row fails before sending, and every keep or set row produces the expected headers on the server.
+- ureq header table (§8): every error row fails before sending and before any walk, measured with a `Serialize` that counts `begin()` calls. Every keep or set row produces the expected headers on the server. The sized helper walks the value exactly twice: once for the length and once to stream it.
+- ureq redirect: a server answering a `POST` with 307 makes `send_json_stream` return `Error::RedirectFailed`, and the reader is never read again.
 - tiny_http, HTTP/1.0: a raw `TcpStream` client sends `GET / HTTP/1.0` for a 1 MiB body with `Framing::Chunked`. Check:
   - the response has `Content-Length` and no `Transfer-Encoding`;
   - **peak live heap during the response stays below 256 KiB above the baseline**. The client reads into a fixed stack buffer and discards the bytes, so it does not add to the counter. Without the switch to sized, tiny_http's `read_to_end` would add about 1 MiB.
@@ -491,7 +491,7 @@ An `OwnedJsonReader` would let a function return a body or response built from d
 
 ## 12. To Verify Before Depending On It
 
-1. **ureq with a short body.** If a reader returns `Ok(0)` before the declared `content-length`, the ureq send loop (`run.rs:500-537`) does not seem to stop on `SendBody::ended`, and may spin. Our sized reader never does this (§7.3), and the helpers refuse a caller-set length with a chunked reader (§8). A hand-built `SendBody::from_reader` with a wrong length might. Test it, and report upstream if it spins.
+1. **ureq with a short body.** If a reader returns `Ok(0)` before the declared `content-length`, the ureq send loop (`run.rs:500-537`) does not seem to stop on `SendBody::ended`, and may spin. Our sized reader never does this (§7.3), and the helpers refuse any caller-set `content-length` or `transfer-encoding` (§8). A hand-built `SendBody::from_reader` with a wrong length might. Test it, and report upstream if it spins.
 2. **ureq after an error or panic in `read`.** Whether the connection is dropped and not returned to the pool. It must not be reused.
 3. **tiny_http after an error in `respond`.** Whether the connection is closed or kept alive. After a short sized body it must not serve the next request on the same socket.
 4. **Read sizes.** The `read` sizes tiny_http actually uses on the identity and the chunked path. std's `io::copy` buffer size, and its special case for a `BufWriter` destination, decide this.
