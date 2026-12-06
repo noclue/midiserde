@@ -43,13 +43,34 @@
 //! HTTP/1.1 transport sends it chunked. [`to_sized_body`] has an exact size
 //! hint from an upfront [`serialized_len`] pass, so the transport sets
 //! `Content-Length`. Use a sized body when the receiver needs `Content-Length`
-//! (some object stores and proxies do), or when you want a length check.
-//! The sized constructors walk the value twice
-//! (`skip_serializing_if` and `with` adapters run twice). If the second pass
-//! has a different length, the stream ends with [`StreamError::LengthMismatch`]
-//! instead of a short body. A change that keeps the same length is not
-//! reported. For a sized body the length pass and the stream run on different
-//! threads.
+//! (some object stores and proxies do). The sized constructors walk the value
+//! twice (`skip_serializing_if` and `with` adapters run twice), so the value
+//! must serialize to the same bytes both times. For a sized body the length
+//! pass and the stream run on different threads.
+//!
+//! # The value must not change while it is written
+//!
+//! A body assumes two things about its value. Breaking either is a bug in the
+//! caller.
+//!
+//! - **It does not change while the body is written.** Writing lasts as long
+//!   as the transfer, which with a slow peer can be minutes. A value with
+//!   interior mutability (`Mutex`, `RwLock`, atomics, `RefCell`) that changes
+//!   during that time produces JSON that mixes old and new data, and nothing
+//!   detects it. Stream an immutable snapshot instead, for example an
+//!   `Arc<T>` that writers replace rather than modify.
+//! - **Serializing it again produces the same bytes.** A sized body walks the
+//!   value once for `Content-Length` and once to stream it. A `Serialize` that
+//!   reads the clock, draws random numbers or reruns a query breaks this, and
+//!   so do `skip_serializing_if` and `with` adapters whose answers change.
+//!
+//! If a sized body's second pass has a different length, the body ends with
+//! [`StreamError::LengthMismatch`] instead of the chunk that would break
+//! `Content-Length`. The peer sees an incomplete transfer, never a complete
+//! body with the wrong JSON. It is reported as an error, not a panic, so one
+//! bad value fails one transfer and not the process, but it still means the
+//! contract above was broken. A change that keeps the same length is not
+//! detected, and chunked bodies, which walk the value once, check nothing.
 //!
 //! # Configuration
 //!
@@ -128,9 +149,8 @@
 //!
 //! A panic while streaming becomes [`StreamError::SerializerStopped`] on the
 //! body. A panic during the [`serialized_len`] pre-pass still reaches the
-//! caller. Only a length change is detected, and it ends in
-//! [`StreamError::LengthMismatch`]. Output that changes but keeps the same
-//! length is not.
+//! caller. A sized value that changed length ends in
+//! [`StreamError::LengthMismatch`].
 //!
 //! A chunked body that fails sends no final chunk, so the peer sees a cut-off
 //! body. A sized body that fails falls short of its `Content-Length`. Either
@@ -202,7 +222,12 @@ pub const MAX_DEFAULT_WORKER_COUNT: usize = 4;
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum StreamError {
-    /// A sized body did not match its [`serialized_len`] pre-pass.
+    /// A sized body's value serialized to a different length than its
+    /// [`serialized_len`] pass.
+    ///
+    /// The value changed while the body was written, or did not serialize to
+    /// the same bytes twice. Both break
+    /// [the value contract](crate::stream#the-value-must-not-change-while-it-is-written).
     LengthMismatch {
         /// Byte count from the upfront [`serialized_len`] pass.
         expected: u64,
@@ -226,7 +251,9 @@ impl fmt::Display for StreamError {
         match self {
             Self::LengthMismatch { expected, actual } => write!(
                 f,
-                "JSON stream length mismatch: expected {expected} bytes, produced {actual}"
+                "JSON stream length mismatch: expected {expected} bytes, produced {actual}; \
+                 the value must not change while its body is written and must \
+                 serialize to the same bytes every time"
             ),
             Self::SerializerStopped => {
                 f.write_str("JSON serializer stopped before the body was complete")
@@ -279,9 +306,10 @@ where
 ///
 /// See [Chunked or sized](crate::stream#chunked-or-sized).
 /// The value is walked twice. Wrap construction in `tokio::task::spawn_blocking`
-/// when that pre-scan is large enough to matter. A value whose second pass has
-/// a different length fails with [`StreamError::LengthMismatch`] instead of
-/// truncating the JSON. A change that keeps the same length is not detected.
+/// when that pre-scan is large enough to matter. The value must serialize to
+/// the same bytes both times. A length change ends the body with
+/// [`StreamError::LengthMismatch`]; see
+/// [the value must not change](crate::stream#the-value-must-not-change-while-it-is-written).
 ///
 /// # Panics
 ///

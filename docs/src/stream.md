@@ -96,9 +96,25 @@ The transport polls `JsonBody` on whatever thread it uses. `JsonBody` sends an e
 | Framing | No exact size hint. HTTP/1.1 sends it chunked. | Exact size hint. The transport sets `Content-Length`. |
 | When | The peer can read a chunked body. | The peer requires `Content-Length` (some object stores and proxies), or you want a length check. |
 | Cost | The value is walked once. | The value is walked twice. `skip_serializing_if` and `with` adapters run twice. |
-| If the JSON length changes | Not checked. | The stream ends with `StreamError::LengthMismatch` instead of a short body. A change that keeps the same length is not reported. |
+| If the JSON length changes | Not checked. | The stream ends with `StreamError::LengthMismatch` instead of the chunk that would break `Content-Length`. A change that keeps the same length is not detected. |
 
 The length pass and the stream of a sized body run on different threads. A panic during the length pass still reaches the caller. A panic while streaming becomes `StreamError::SerializerStopped` on the body.
+
+## The value must not change while it is written
+
+A body makes two assumptions about the value it streams. Breaking either one is a bug in the calling code, and midiserde does not try to recover from it.
+
+**The value does not change while the body is written.** Writing lasts as long as the transfer. With a slow peer that can be minutes, not the milliseconds `json::to_string` takes. If another thread changes the value during that time through a `Mutex`, an `RwLock` or an atomic, the JSON mixes data from before and after the change. It can be valid JSON of the right length and still describe a state that never existed. Nothing detects this.
+
+**Serializing the value again produces the same bytes.** A sized body walks the value once to compute `Content-Length` and again to stream it. A `Serialize` that reads the clock, draws a random number or runs a query again breaks this. So do `skip_serializing_if` and `with` adapters whose answers change between calls.
+
+When a sized body's second pass comes out a different length, the body ends with `StreamError::LengthMismatch` instead of the chunk that would break `Content-Length`, whether the output is too long or too short. The peer sees an incomplete transfer, never a complete body carrying the wrong JSON. This is reported as an error rather than a panic, so one bad value fails one transfer instead of the process, but it always means the contract was broken. Its message says so. A change that keeps the length the same is not detected, and a chunked body, which walks the value only once, checks nothing.
+
+For data that other threads update, stream a snapshot that cannot change:
+
+- **Plain data.** A value moved into the body cannot be changed by anyone else, so it needs nothing.
+- **A shared snapshot (recommended).** Writers replace an `Arc<T>` instead of changing it in place, for example through `RwLock<Arc<T>>` held only long enough to clone the `Arc`. The body streams `Shared(snapshot)`, and writers never wait for a transfer.
+- **Not a lock per element.** Taking a lock inside `Serialize` for each item gives each item its own moment in time, which produces exactly the mixed JSON described above.
 
 ## Configuration
 
@@ -156,7 +172,7 @@ Raising `buffer_count` only moves the threshold, and it raises what every stalle
 
 `StreamError::SerializerStopped` means the producer ended early: `Serialize` panicked, or its worker stopped. The panic message goes to the panic hook. The error carries no cause.
 
-`StreamError::LengthMismatch` means a sized body's second pass wrote a different number of bytes than the length pass.
+`StreamError::LengthMismatch` means a sized body's second pass wrote a different number of bytes than the length pass: the value [changed while it was written](#the-value-must-not-change-while-it-is-written), or did not serialize to the same bytes twice.
 
 A chunked body that fails sends no final chunk, so the peer sees a cut-off body. A sized body that fails falls short of its `Content-Length`. Either way the transport reports an error and the transfer fails.
 
