@@ -62,3 +62,10 @@ fn streaming_accepts_recursive_types() {
     t.pass("tests/stream_compile/pass_*.rs");
     t.compile_fail("tests/stream_compile/fail_*.rs");
 }
+
+#[cfg(feature = "blocking")]
+#[test]
+fn reader_cannot_outlive_its_value() {
+    let t = trybuild::TestCases::new();
+    t.compile_fail("tests/blocking_compile/fail_*.rs");
+}

@@ -26,7 +26,7 @@ midiserde = "0.1"
 
 The `macros` feature is enabled by default, providing `Deserialize` and `Serialize` derive macros.
 
-For runnable examples, run `cargo run -p midiserde_examples --example <name>` with: `rename`, `defaults`, `flatten`, `skip`, `skip_serializing_if`, `custom_with`, `base64`, `chrono`, `jiff`, `time`, `two_stage`, `stream_axum`, `stream_reqwest`, `stream_memory`.
+For runnable examples, run `cargo run -p midiserde_examples --example <name>` with: `rename`, `defaults`, `flatten`, `skip`, `skip_serializing_if`, `custom_with`, `base64`, `chrono`, `jiff`, `time`, `two_stage`, `stream_axum`, `stream_reqwest`, `stream_memory`, `blocking_ureq`, `blocking_tiny_http`.
 
 ## Derive macros
 
@@ -193,6 +193,29 @@ let response = client
 
 The [book chapter](https://noclue.codeberg.page/midiserde/stream.html) is a longer guide, and [the article](https://noclue.codeberg.page/midiserde/stream_article.html) is the story of why the module is shaped this way. `stream_axum` and `stream_reqwest` in the examples crate are complete programs. The API docs are at [docs.rs](https://docs.rs/midiserde/latest/midiserde/stream/index.html).
 
+## Blocking streaming
+
+`midiserde::blocking` writes the same JSON through `std::io::Read`. [`JsonReader`](https://docs.rs/midiserde/latest/midiserde/blocking/struct.JsonReader.html) borrows the value and serializes it on the caller's thread, into the buffer passed to `read`. It starts no threads and does not require `Send`. `to_reader` has no length. `to_sized_reader` walks the value once so a transport can set `Content-Length`.
+
+```toml
+midiserde = { version = "0.1", features = ["ureq"] }
+```
+
+```rust
+use midiserde::blocking::ureq::RequestBuilderExt;
+
+agent.post(url).send_json_stream(&value)?;
+agent.post(url).send_json_stream_sized(&value)?;
+```
+
+```rust
+use midiserde::blocking::tiny_http::{respond_json, Framing};
+
+respond_json(request, 200, &value, Framing::Sized)?;
+```
+
+`Framing::Sized` is the framing that lets a client see a failed response as an incomplete transfer. The [book chapter](https://noclue.codeberg.page/midiserde/blocking.html) covers the value contract, what a client sees when sending fails, and the tiny_http choices the helpers exist to get right. `blocking_ureq` and `blocking_tiny_http` in the examples crate are complete programs.
+
 ## Features
 
 | Feature | Default | Description |
@@ -203,9 +226,12 @@ The [book chapter](https://noclue.codeberg.page/midiserde/stream.html) is a long
 | `time` | - | `with::time::{rfc3339, timestamp, duration}`. Requires Rust 1.88. |
 | `chrono` | - | Deprecated. `rfc3339`, `timestamp`, `time_delta` for chrono types |
 | `stream` | - | Streaming JSON into an `http_body::Body`, for reqwest, axum and hyper. Requires Rust 1.85. Does not support `wasm32`. |
-| `full` | - | All optional features except `stream` (handy for tests) |
+| `blocking` | - | Streaming JSON through `std::io::Read`. Requires Rust 1.78. Supports `wasm32`. |
+| `ureq` | - | `blocking::ureq` helpers for a ureq request body. Requires Rust 1.85. Does not support `wasm32`. |
+| `tiny_http` | - | `blocking::tiny_http` helpers for a tiny_http response. Requires Rust 1.78. Does not support `wasm32`. |
+| `full` | - | All optional features except `stream`, `ureq` and `tiny_http` (handy for tests). Includes `blocking`. |
 
-The `stream` feature does not build on any `wasm32` target. If your crate also targets `wasm32`, enable the feature only in a target-specific dependency table. This needs Cargo's feature resolver 2 or later (the default for edition 2021 packages; a virtual workspace must set `resolver = "2"`):
+The `stream`, `ureq` and `tiny_http` features do not build on any `wasm32` target. `blocking` does. If your crate also targets `wasm32`, enable `stream`, `ureq` or `tiny_http` only in a target-specific dependency table. This needs Cargo's feature resolver 2 or later (the default for edition 2021 packages; a virtual workspace must set `resolver = "2"`):
 
 ```toml
 [dependencies]

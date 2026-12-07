@@ -13,8 +13,7 @@ use miniserde::ser::Serialize;
 use super::{serialized_len, JsonBody, StreamError};
 use crate::json;
 
-#[path = "../../tests/support/stream_fuzz_gen.rs"]
-mod gen;
+use crate::stream_fuzz_gen as gen;
 
 use gen::{Doc, FuzzValue, Sched, TINY_BUFFERS};
 

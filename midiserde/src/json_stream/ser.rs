@@ -121,35 +121,53 @@ impl<'a> SerializerState<'a> {
         matches!(self.core.phase, Phase::Done) && self.spill.is_empty()
     }
 
-    /// Append at most `limit - out.len()` bytes of JSON into `out`.
-    ///
-    /// `out.capacity()` must be at least `limit`, and `out.len()` must be
-    /// `<= limit`. The `Vec` is never reallocated.
-    pub(crate) fn fill_chunk(&mut self, out: &mut Vec<u8>, limit: usize) {
-        debug_assert!(out.len() <= limit && limit <= out.capacity());
+    /// Drain the spill, drive, then the `StepStack`-with-empty-stack → `Done`
+    /// step. That final step is what makes the last byte of a value finish it
+    /// on the same fill, including a fill that only drained the spill.
+    fn fill<O: Out>(&mut self, mut out: O) -> O {
         if !self.spill.is_empty() {
             let available = (self.spill.len - self.spill.pos) as usize;
-            let n = available.min(limit - out.len());
-            let start = self.spill.pos as usize;
-            extend_within_limit(out, limit, &self.spill.buf[start..start + n]);
-            self.spill.pos += u8::try_from(n).expect("spill chunk fits in u8");
+            let n = available.min(out.room());
+            if n > 0 {
+                let start = self.spill.pos as usize;
+                out.put(&self.spill.buf[start..start + n]);
+                self.spill.pos += u8::try_from(n).expect("spill chunk fits in u8");
+            }
         }
-        if out.len() < limit {
+        if out.room() > 0 {
             let mut sink = ChunkSink {
                 out,
-                limit,
                 spill: &mut self.spill,
             };
             self.core.drive(&mut sink);
+            out = sink.out;
         }
-        // Runs after a spill-only drain too, so the last byte of `null` at
-        // `buffer_size = 1` finishes the value on that frame.
         if self.spill.is_empty()
             && matches!(self.core.phase, Phase::StepStack)
             && self.core.stack.is_empty()
         {
             self.core.phase = Phase::Done;
         }
+        out
+    }
+
+    /// Append at most `limit - out.len()` bytes of JSON into `out`.
+    ///
+    /// `out.capacity()` must be at least `limit`, and `out.len()` must be
+    /// `<= limit`. The `Vec` is never reallocated.
+    #[cfg(any(feature = "stream", test))]
+    pub(crate) fn fill_chunk(&mut self, out: &mut Vec<u8>, limit: usize) {
+        debug_assert!(out.len() <= limit && limit <= out.capacity());
+        self.fill(VecOut { out, limit });
+    }
+
+    /// Write JSON into `buf`. Returns how many bytes were written.
+    ///
+    /// Returns `0` for a non-empty `buf` only when the value is finished. An
+    /// unfinished state always has at least one more byte to produce.
+    #[cfg(any(feature = "blocking", test))]
+    pub(crate) fn fill_slice(&mut self, buf: &mut [u8]) -> usize {
+        self.fill(SliceOut { buf, len: 0 }).len
     }
 }
 
@@ -171,11 +189,6 @@ impl Drop for SerializerCore<'_> {
     }
 }
 
-fn extend_within_limit(out: &mut Vec<u8>, limit: usize, bytes: &[u8]) {
-    debug_assert!(out.len() + bytes.len() <= limit && limit <= out.capacity());
-    out.extend_from_slice(bytes);
-}
-
 trait Sink {
     fn is_full(&self) -> bool;
     fn remaining(&self) -> usize;
@@ -183,30 +196,76 @@ trait Sink {
     fn write_unescaped(&mut self, bytes: &[u8]);
 }
 
-struct ChunkSink<'a> {
+/// Where [`ChunkSink`] puts bytes.
+trait Out {
+    fn room(&self) -> usize;
+    /// `bytes.len()` must be `<= room()`.
+    fn put(&mut self, bytes: &[u8]);
+}
+
+#[cfg(any(feature = "stream", test))]
+struct VecOut<'a> {
     out: &'a mut Vec<u8>,
     limit: usize,
+}
+
+#[cfg(any(feature = "stream", test))]
+impl Out for VecOut<'_> {
+    fn room(&self) -> usize {
+        self.limit - self.out.len()
+    }
+
+    fn put(&mut self, bytes: &[u8]) {
+        debug_assert!(
+            self.out.len() + bytes.len() <= self.limit && self.limit <= self.out.capacity()
+        );
+        self.out.extend_from_slice(bytes);
+    }
+}
+
+#[cfg(any(feature = "blocking", test))]
+struct SliceOut<'a> {
+    buf: &'a mut [u8],
+    len: usize,
+}
+
+#[cfg(any(feature = "blocking", test))]
+impl Out for SliceOut<'_> {
+    fn room(&self) -> usize {
+        self.buf.len() - self.len
+    }
+
+    fn put(&mut self, bytes: &[u8]) {
+        let end = self.len + bytes.len();
+        self.buf[self.len..end].copy_from_slice(bytes);
+        self.len = end;
+    }
+}
+
+struct ChunkSink<'a, O: Out> {
+    out: O,
     spill: &'a mut Spill,
 }
 
-impl Sink for ChunkSink<'_> {
+impl<O: Out> Sink for ChunkSink<'_, O> {
     fn is_full(&self) -> bool {
-        self.out.len() >= self.limit
+        self.out.room() == 0
     }
 
     fn remaining(&self) -> usize {
-        self.limit - self.out.len()
+        self.out.room()
     }
 
     fn write_small(&mut self, bytes: &[u8]) {
         debug_assert!(bytes.len() <= 24);
         debug_assert!(self.spill.is_empty());
-        let room = self.limit - self.out.len();
-        let n = bytes.len().min(room);
-        extend_within_limit(self.out, self.limit, &bytes[..n]);
+        let n = bytes.len().min(self.out.room());
+        if n > 0 {
+            self.out.put(&bytes[..n]);
+        }
         let rem = bytes.len() - n;
         if rem > 0 {
-            debug_assert_eq!(self.out.len(), self.limit);
+            debug_assert_eq!(self.out.room(), 0);
             self.spill.buf[..rem].copy_from_slice(&bytes[n..]);
             self.spill.pos = 0;
             self.spill.len = u8::try_from(rem).expect("spill fits in 32 bytes");
@@ -214,8 +273,8 @@ impl Sink for ChunkSink<'_> {
     }
 
     fn write_unescaped(&mut self, bytes: &[u8]) {
-        debug_assert!(self.out.len() + bytes.len() <= self.limit);
-        extend_within_limit(self.out, self.limit, bytes);
+        debug_assert!(bytes.len() <= self.out.room());
+        self.out.put(bytes);
     }
 }
 

@@ -1,7 +1,7 @@
 //! Shared generators for the streaming fuzz tests.
 //!
-//! Included from the library tests and the integration tests, so some items
-//! are used by only one of those crates.
+//! The library includes this file once. The integration tests include it
+//! again, in their own crate. Some items are used by only one of those.
 #![allow(dead_code)]
 
 use std::collections::{BTreeMap, HashMap};

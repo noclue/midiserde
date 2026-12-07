@@ -13,6 +13,8 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "net"] }
 http-body-util = "0.1"
 
 [dev-dependencies]
-midiserde = { path = "../midiserde", features = ["macros", "base64", "chrono", "jiff", "time", "stream"] }
+midiserde = { path = "../midiserde", features = ["macros", "base64", "chrono", "jiff", "time", "stream", "blocking", "ureq", "tiny_http"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
 reqwest = { version = "0.13", default-features = false }
+ureq = { version = "3.6", default-features = false }
+tiny_http = { version = "0.12", default-features = false }

@@ -12,14 +12,31 @@
 //! - **time** — [`with::time`]: `time::OffsetDateTime` and `time::Duration`.
 //! - **stream** — [`stream`]: streaming JSON serialization into an `http_body::Body`.
 //!   Requires Rust 1.85. It does not support `wasm32`.
+//! - **blocking** — [`blocking`]: streaming JSON through `std::io::Read`, for
+//!   blocking clients and servers. Requires Rust 1.78. It supports `wasm32`.
+//! - **ureq** — [`blocking::ureq`]: `ureq` helpers for a JSON request body.
+//!   Requires Rust 1.85. It does not support `wasm32`.
+//! - **tiny_http** — [`blocking::tiny_http`]: `tiny_http` helpers for a JSON
+//!   response. Requires Rust 1.78. It does not support `wasm32`.
 //! - **chrono** (deprecated) — `with::{rfc3339, timestamp, time_delta}` for
 //!   chrono types. chrono is unmaintained; use `jiff` or `time` instead.
-//! - **full** — all of the above except `stream`.
+//! - **full** — all of the above except `stream`, `ureq` and `tiny_http`.
 
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
 #[cfg(test)]
 extern crate self as midiserde;
+
+// One include. `stream` and `blocking` tests both use these generators, and
+// Clippy rejects loading the same file as two modules.
+#[cfg(all(
+    test,
+    any(feature = "stream", feature = "blocking"),
+    feature = "macros",
+    feature = "base64"
+))]
+#[path = "../tests/support/stream_fuzz_gen.rs"]
+mod stream_fuzz_gen;
 
 // Traits only; macros come from midi-internal to avoid conflict with miniserde's derive macros.
 pub use miniserde::de::Deserialize;
@@ -40,6 +57,23 @@ compile_error!(
 #[cfg(all(feature = "stream", not(target_arch = "wasm32")))]
 #[cfg_attr(docsrs, doc(cfg(feature = "stream")))]
 pub mod stream;
+
+#[cfg(all(feature = "ureq", target_arch = "wasm32"))]
+compile_error!(
+    "midiserde's `ureq` feature does not support wasm32. Enable it only for other targets."
+);
+
+#[cfg(all(feature = "tiny_http", target_arch = "wasm32"))]
+compile_error!(
+    "midiserde's `tiny_http` feature does not support wasm32. Enable it only for other targets."
+);
+
+#[cfg(any(feature = "stream", feature = "blocking"))]
+mod json_stream;
+
+#[cfg(feature = "blocking")]
+#[cfg_attr(docsrs, doc(cfg(feature = "blocking")))]
+pub mod blocking;
 
 pub mod with;
 

@@ -15,7 +15,7 @@ use tokio_util::sync::PollSemaphore;
 use tokio_util::task::LocalPoolHandle;
 
 use super::worker::{self, Filled};
-use super::StreamError;
+use super::{LengthMismatch, StreamError};
 
 /// One chunk of output. Its permit returns when the frame that owns it is dropped.
 pub(crate) struct Chunk {
@@ -221,12 +221,18 @@ impl http_body::Body for JsonBody {
                     // Once an `Ok` frame brings the total to `expected`, hyper
                     // is at EOF and drops the body without polling again.
                     if total > expected || (total == expected) != this.done {
-                        // `actual` includes the withheld chunk: it is what the
-                        // second pass produced, not what was sent.
-                        return this.fail(StreamError::LengthMismatch {
+                        // `actual` counts the withheld chunk. A too-long output
+                        // found exactly at `expected` still has at least one
+                        // more byte, so report that lower bound as `expected + 1`.
+                        let actual = if total == expected {
+                            expected + 1
+                        } else {
+                            total
+                        };
+                        return this.fail(StreamError::LengthMismatch(LengthMismatch {
                             expected,
-                            actual: total,
-                        });
+                            actual,
+                        }));
                     }
                 }
                 this.emitted_bytes = total;

@@ -199,12 +199,11 @@
 
 #![deny(unsafe_code)]
 
-mod ser;
-
 mod body;
 mod worker;
 
 pub use self::body::JsonBody;
+pub use crate::json_stream::{serialized_len, LengthMismatch};
 
 use std::fmt;
 
@@ -228,16 +227,7 @@ pub enum StreamError {
     /// The value changed while the body was written, or did not serialize to
     /// the same bytes twice. Both break
     /// [the value contract](crate::stream#the-value-must-not-change-while-it-is-written).
-    LengthMismatch {
-        /// Byte count from the upfront [`serialized_len`] pass.
-        expected: u64,
-        /// Bytes the second pass produced when the mismatch was detected. This
-        /// includes the chunk that revealed the mismatch, which is not sent, so
-        /// the peer received fewer bytes than this. A short output is counted
-        /// in full; a long one is counted up to the end of the first chunk that
-        /// passes `expected`.
-        actual: u64,
-    },
+    LengthMismatch(LengthMismatch),
     /// The producer ended before finishing.
     ///
     /// A `Serialize` impl panicked, or its worker stopped. Callers cannot tell
@@ -249,12 +239,7 @@ pub enum StreamError {
 impl fmt::Display for StreamError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::LengthMismatch { expected, actual } => write!(
-                f,
-                "JSON stream length mismatch: expected {expected} bytes, produced {actual}; \
-                 the value must not change while its body is written and must \
-                 serialize to the same bytes every time"
-            ),
+            Self::LengthMismatch(mismatch) => mismatch.fmt(f),
             Self::SerializerStopped => {
                 f.write_str("JSON serializer stopped before the body was complete")
             }
@@ -263,17 +248,6 @@ impl fmt::Display for StreamError {
 }
 
 impl std::error::Error for StreamError {}
-
-/// UTF-8 byte length of the JSON `value` serializes to.
-///
-/// Allocates no output buffer. The only heap traffic is the serializer's
-/// nesting stack.
-pub fn serialized_len<T>(value: &T) -> u64
-where
-    T: ?Sized + miniserde::Serialize,
-{
-    ser::serialized_len(value)
-}
 
 /// Stream `value` as a [`JsonBody`].
 ///

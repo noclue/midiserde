@@ -8,7 +8,7 @@ use tokio::sync::mpsc;
 use tokio::sync::mpsc::error::TrySendError;
 
 use super::body::Chunk;
-use super::ser::SerializerState;
+use crate::json_stream::ser::SerializerState;
 
 pub(crate) struct Filled {
     pub(crate) chunk: Chunk,
@@ -78,7 +78,6 @@ mod tests {
     use tokio::sync::Semaphore;
 
     use super::super::body::Chunk;
-    use super::super::ser;
     use super::{produce, Filled};
 
     struct CountWake(AtomicUsize);
@@ -261,7 +260,7 @@ mod tests {
     fn self_borrowing_nest_matches_to_string() {
         for buffer_size in [1usize, 7, 64] {
             let value = pit(40);
-            let expected = ser::to_string(&value);
+            let expected = crate::json_stream::ser::to_string(&value);
             let got = drain(value, buffer_size);
             assert_eq!(got, expected.as_bytes(), "buffer_size {buffer_size}");
         }
@@ -301,7 +300,7 @@ mod tests {
 
     #[test]
     fn cancel_live_stack_either_drop_order() {
-        let expected = ser::to_string(&pit(40));
+        let expected = crate::json_stream::ser::to_string(&pit(40));
         let deepest = expected.rfind(r#"["a\"b"]"#).expect("leaf");
         let escape = expected.rfind('\\').expect("escape");
         let closing = expected.rfind(']').expect("close");

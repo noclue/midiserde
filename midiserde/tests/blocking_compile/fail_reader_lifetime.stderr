@@ -1,0 +1,11 @@
+error[E0597]: `value` does not live long enough
+ --> tests/blocking_compile/fail_reader_lifetime.rs:5:40
+  |
+3 |     let reader = {
+  |         ------ borrow later stored here
+4 |         let value = String::from("hi");
+  |             ----- binding `value` declared here
+5 |         midiserde::blocking::to_reader(&value)
+  |                                        ^^^^^^ borrowed value does not live long enough
+6 |     };
+  |     - `value` dropped here while still borrowed

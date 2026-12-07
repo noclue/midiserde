@@ -322,14 +322,11 @@ fn sized_length_mismatch_modes() {
     let err = drive(&mut body, &mut producer, 32).unwrap_err();
     assert!(body.is_end_stream());
     match err {
-        StreamError::LengthMismatch {
-            expected: got_expected,
-            actual,
-        } => {
-            assert!(actual < got_expected);
-            assert_eq!(got_expected, expected);
+        StreamError::LengthMismatch(mismatch) => {
+            assert!(mismatch.actual < mismatch.expected);
+            assert_eq!(mismatch.expected, expected);
             assert_eq!(expected, 7);
-            assert_eq!(actual, 4);
+            assert_eq!(mismatch.actual, 4);
         }
         other => panic!("{other:?}"),
     }
@@ -337,14 +334,11 @@ fn sized_length_mismatch_modes() {
     let (mut body, mut producer, expected) = mismatch(32, false);
     let err = drive(&mut body, &mut producer, 32).unwrap_err();
     match err {
-        StreamError::LengthMismatch {
-            expected: got_expected,
-            actual,
-        } => {
-            assert!(actual > got_expected);
-            assert_eq!(got_expected, expected);
+        StreamError::LengthMismatch(mismatch) => {
+            assert!(mismatch.actual > mismatch.expected);
+            assert_eq!(mismatch.expected, expected);
             assert_eq!(expected, 4);
-            assert_eq!(actual, 7);
+            assert_eq!(mismatch.actual, 7);
         }
         other => panic!("{other:?}"),
     }
@@ -352,9 +346,9 @@ fn sized_length_mismatch_modes() {
     let (mut body, mut producer, _) = mismatch(4, false);
     let err = drive(&mut body, &mut producer, 4).unwrap_err();
     match err {
-        StreamError::LengthMismatch { expected, actual } => {
-            assert_eq!(expected, 4);
-            assert_eq!(actual, 4);
+        StreamError::LengthMismatch(mismatch) => {
+            assert_eq!(mismatch.expected, 4);
+            assert_eq!(mismatch.actual, 5);
             assert!(body.is_end_stream());
         }
         other => panic!("exact-boundary mismatch should fail on the first chunk, got {other:?}"),
@@ -389,10 +383,10 @@ fn length_mismatch_releases_the_value() {
     let err = drive(&mut body, &mut producer, 4).unwrap_err();
     assert!(matches!(
         err,
-        StreamError::LengthMismatch {
+        StreamError::LengthMismatch(super::LengthMismatch {
             expected: 4,
-            actual: 4
-        }
+            actual: 5,
+        })
     ));
     assert_eq!(
         Arc::strong_count(&alive),

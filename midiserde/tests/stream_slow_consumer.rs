@@ -4,12 +4,19 @@
 
 #![cfg(all(feature = "stream", feature = "macros"))]
 
-use std::alloc::{GlobalAlloc, Layout, System};
 use std::io::{self, Write};
 use std::net::SocketAddr;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+
+#[path = "support/tracking_alloc.rs"]
+mod tracking;
+
+use tracking::{live_bytes, peak_live_bytes, reset_peak_to_current, TrackingAllocator};
+
+#[global_allocator]
+static ALLOC: TrackingAllocator = TrackingAllocator;
 
 use http_body::Body as _;
 use midiserde::stream::{BodySerializer, JsonBody};
@@ -25,55 +32,6 @@ const NOTE_LEN: usize = 1_100;
 const PACE_EVERY: usize = 256 * 1024;
 const RECV_BUF: usize = 16 * 1024;
 const STACK_BUF: usize = 8192;
-
-struct TrackingAllocator;
-
-static LIVE: AtomicUsize = AtomicUsize::new(0);
-static PEAK: AtomicUsize = AtomicUsize::new(0);
-
-unsafe impl GlobalAlloc for TrackingAllocator {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        let ptr = unsafe { System.alloc(layout) };
-        if !ptr.is_null() {
-            let now = LIVE.fetch_add(layout.size(), Ordering::Relaxed) + layout.size();
-            let mut peak = PEAK.load(Ordering::Relaxed);
-            while now > peak {
-                match PEAK.compare_exchange_weak(peak, now, Ordering::Relaxed, Ordering::Relaxed) {
-                    Ok(_) => break,
-                    Err(current) => peak = current,
-                }
-            }
-        }
-        ptr
-    }
-
-    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        unsafe { System.dealloc(ptr, layout) };
-        let mut live = LIVE.load(Ordering::Relaxed);
-        loop {
-            let next = live.saturating_sub(layout.size());
-            match LIVE.compare_exchange_weak(live, next, Ordering::Relaxed, Ordering::Relaxed) {
-                Ok(_) => break,
-                Err(current) => live = current,
-            }
-        }
-    }
-}
-
-#[global_allocator]
-static ALLOC: TrackingAllocator = TrackingAllocator;
-
-fn live_bytes() -> usize {
-    LIVE.load(Ordering::Relaxed)
-}
-
-fn peak_live_bytes() -> usize {
-    PEAK.load(Ordering::Relaxed)
-}
-
-fn reset_peak_to_current() {
-    PEAK.store(live_bytes(), Ordering::Relaxed);
-}
 
 struct Fnv {
     state: u64,
