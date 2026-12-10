@@ -18,5 +18,5 @@ We built it while porting [vim_rs](https://github.com/noclue/vim_rs), a VMware v
 ## Links
 
 - [crates.io](https://crates.io/crates/midiserde)
-- [Source (Codeberg)](https://codeberg.org/noclue/midiserde)
+- [Source (GitHub)](https://github.com/noclue/midiserde)
 - [API docs (docs.rs)](https://docs.rs/midiserde)

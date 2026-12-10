@@ -5,7 +5,7 @@
 - **Starting point:** commit `4d6eba2`, the end of `designs/minimize_reqwest.md`. The `stream` feature and module exist, and the code is done. The README, the guide and both changelogs still describe the old `reqwest` feature.
 - **Goal:** show people what the module is for and how to use it in real code with reqwest and axum. Explain how it works and how to configure it, so that someone can adopt it in an afternoon and reason about its memory use. Then prepare the 0.1.3 release.
 - **No library behavior changes.** Only docs, examples, `deny.toml`, package metadata and version numbers change. If an example needs a change to the library, stop and report.
-- **Book URL:** `https://noclue.codeberg.page/midiserde/`. The new chapter is at `https://noclue.codeberg.page/midiserde/stream.html` and the article at `https://noclue.codeberg.page/midiserde/stream_article.html` once deployed.
+- **Book URL:** `https://noclue.github.io/midiserde/`. The new chapter is at `https://noclue.github.io/midiserde/stream.html` and the article at `https://noclue.github.io/midiserde/stream_article.html` once deployed.
 - **Numbers:** every figure published in the docs comes from a run made during this work, on a stated machine, with the command that produced it. Do not copy figures from the design documents.
 - **One source for code:** every code snippet in the book is pulled in from a compiled example with mdbook's `{{#include}}`. Rustdoc snippets are doctests. The README cannot include files, so its two snippets are exact copies of the rustdoc quick-start doctests (§5.1).
 
@@ -109,7 +109,7 @@ Run `stream_memory` in release on an idle machine three times at the default siz
 Today `src/stream/mod.rs` opens with threads, panics and stack sizes. Reorder it so a reader sees how to use it first. Keep every statement the current text makes; the buffer spec and `minimize_reqwest.md` require them. Only move and group them, and add the new parts marked *new*.
 
 1. **Summary**, two sentences: what it does, and the memory bound. *New.*
-2. **`# Quick start`**: the `Cargo.toml` line (`midiserde = { version = "0.1", features = ["stream"] }`), the reqwest doctest that exists today (`no_run`, compiled), and the axum snippet (`ignore`). Add one sentence pointing to the `stream_axum` and `stream_reqwest` examples in the repository, and one linking to the book chapter at `https://noclue.codeberg.page/midiserde/stream.html` for a longer guide. *Moved and expanded.*
+2. **`# Quick start`**: the `Cargo.toml` line (`midiserde = { version = "0.1", features = ["stream"] }`), the reqwest doctest that exists today (`no_run`, compiled), and the axum snippet (`ignore`). Add one sentence pointing to the `stream_axum` and `stream_reqwest` examples in the repository, and one linking to the book chapter at `https://noclue.github.io/midiserde/stream.html` for a longer guide. *Moved and expanded.*
 3. **`# Chunked or sized`**: the current framing paragraph, plus when to pick sized: the receiver needs `Content-Length` (some object stores and proxies), or you want a length check. And the cost: the value is walked twice. *Expanded.*
 4. **`# Configuration`**: a table of the three builder settings: default, what it bounds, when to change it. Then a doctest that builds a serializer with all three set and makes one body. It runs, which starts worker threads; that is fine. *New.*
 5. **`# Output buffers and memory`**: today's section, with its subsections "Holding frames" and "Buffers and values can outlive a request".
@@ -179,7 +179,7 @@ Use `rust,ignore`, because the book is not tested with `mdbook test`. The exampl
 `docs/src/guide.md` mirrors the README from "Why midiserde?" on. Make the same changes to both.
 
 - **Use cases:** add a bullet. "**Large documents over HTTP** — dumps and backups of configurations, database exports, desired and actual infrastructure state. Stream them through reqwest, axum or hyper with 64 KiB of output buffering per transfer, instead of building the whole JSON in memory: 1 GiB of JSON needs 64 KiB, not 1 GiB, and 10 concurrent users need 640 KiB, not 10 GiB." Follow it with the one-sentence caveat from §1 that the value itself is not included. Use the measured figures (§2.3); if they do not support this wording, change the wording, not the figures.
-- **New section "Streaming JSON over HTTP"**, after "Built-in `with` modules": three sentences of pitch; the `Cargo.toml` line; the reqwest and axum snippets, copied exactly from the rustdoc quick start; and links to the book chapter (`https://noclue.codeberg.page/midiserde/stream.html`), the article, the examples and docs.rs.
+- **New section "Streaming JSON over HTTP"**, after "Built-in `with` modules": three sentences of pitch; the `Cargo.toml` line; the reqwest and axum snippets, copied exactly from the rustdoc quick start; and links to the book chapter (`https://noclue.github.io/midiserde/stream.html`), the article, the examples and docs.rs.
 - **Runnable examples line:** add `stream_axum`, `stream_reqwest`, `stream_memory`.
 - **Feature table:** the `reqwest` row becomes `stream`: "Streaming JSON into an `http_body::Body`, for reqwest, axum and hyper. Requires Rust 1.85. Does not support `wasm32`." The `full` row says "except `stream`".
 - **`wasm32` paragraph and its `Cargo.toml` snippet:** `reqwest` becomes `stream`.
@@ -226,7 +226,7 @@ Outline:
    - Buffers per body, after one stalled upload was seen holding buffers that another upload needed. (`designs/per_upload_buffers.md`.)
    - A semaphore instead of a hand-written pool, and a plain `http_body::Body` instead of reqwest-specific helpers, to stay small. (`designs/minimize_reqwest.md`.)
 6. **Trade-offs.** A thread hop per chunk; a new allocation per chunk instead of reuse; no total memory limit across bodies, which stays the application's job; buffers and the value can outlive a request on a stalled connection; sized bodies walk the value twice; no `wasm32`.
-7. **Future directions.** Streaming deserialization, reading a large JSON body without buffering it, if there is demand. Say how to ask for it: an issue on Codeberg. Name nothing else as planned.
+7. **Future directions.** Streaming deserialization, reading a large JSON body without buffering it, if there is demand. Say how to ask for it: an issue on GitHub. Name nothing else as planned.
 
 *Done when:* the book builds (§4.4) and every figure in the article states its machine and command.
 
@@ -269,7 +269,7 @@ The examples and the book build apply once D1 and D3 have added them. One commit
 
 | Decision | Outcome |
 |---|---|
-| Book URL | `https://noclue.codeberg.page/midiserde/` (§0) |
+| Book URL | `https://noclue.github.io/midiserde/` (§0) |
 | Keywords | `json`, `serde`, `miniserde`, `streaming`, `http` (§5.4) |
 | `homepage` | Removed from both published manifests (§5.4) |
 | Version | 0.1.3 for `midiserde` and `midi-internal`, with `midi-internal` pinned as `=0.1.3` (§7) |

@@ -6,7 +6,7 @@ authors = ["Kiril Karaatanasov <karaatanasov@gmail.com>"]
 license = "Apache-2.0"
 description = "Derive macros for midiserde. Use the re-exports from the midiserde crate instead."
 documentation = "https://docs.rs/midiserde"
-repository = "https://codeberg.org/noclue/midiserde"
+repository = "https://github.com/noclue/midiserde"
 
 [lib]
 proc-macro = true

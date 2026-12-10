@@ -104,4 +104,4 @@ The module does not build on `wasm32`. The workers are operating-system threads.
 
 ## What we are not building next
 
-Reading a large JSON body without buffering it, streaming deserialization, is the piece this does not do. The upload example's receiver still reads the whole body, on purpose, so the example can count records. If you need the other direction, open an issue on [Codeberg](https://codeberg.org/noclue/midiserde/issues). That is the request we would take. Nothing else is queued behind this.
+Reading a large JSON body without buffering it, streaming deserialization, is the piece this does not do. The upload example's receiver still reads the whole body, on purpose, so the example can count records. If you need the other direction, open an issue on [GitHub](https://github.com/noclue/midiserde/issues). That is the request we would take. Nothing else is queued behind this.

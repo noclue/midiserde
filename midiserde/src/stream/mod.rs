@@ -35,7 +35,7 @@
 //!
 //! `JsonBody` works with any consumer of `http_body::Body`, such as `reqwest` or `axum`.
 //! The `stream_axum` and `stream_reqwest` examples in the repository are complete programs.
-//! A longer guide is at <https://noclue.codeberg.page/midiserde/stream.html>.
+//! A longer guide is at <https://noclue.github.io/midiserde/stream.html>.
 //!
 //! # Chunked or sized
 //!

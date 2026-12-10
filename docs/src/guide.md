@@ -191,7 +191,7 @@ let response = client
 ([(CONTENT_TYPE, "application/json")], axum::body::Body::new(ser.to_body(value)))
 ```
 
-The [book chapter](https://noclue.codeberg.page/midiserde/stream.html) is a longer guide, and [the article](https://noclue.codeberg.page/midiserde/stream_article.html) is the story of why the module is shaped this way. `stream_axum` and `stream_reqwest` in the examples crate are complete programs. The API docs are at [docs.rs](https://docs.rs/midiserde/latest/midiserde/stream/index.html).
+The [book chapter](https://noclue.github.io/midiserde/stream.html) is a longer guide, and [the article](https://noclue.github.io/midiserde/stream_article.html) is the story of why the module is shaped this way. `stream_axum` and `stream_reqwest` in the examples crate are complete programs. The API docs are at [docs.rs](https://docs.rs/midiserde/latest/midiserde/stream/index.html).
 
 ## Blocking streaming
 
@@ -214,7 +214,7 @@ use midiserde::blocking::tiny_http::{respond_json, Framing};
 respond_json(request, 200, &value, Framing::Sized)?;
 ```
 
-`Framing::Sized` is the framing that lets a client see a failed response as an incomplete transfer. The [book chapter](https://noclue.codeberg.page/midiserde/blocking.html) covers the value contract, what a client sees when sending fails, and the tiny_http choices the helpers exist to get right. `blocking_ureq` and `blocking_tiny_http` in the examples crate are complete programs.
+`Framing::Sized` is the framing that lets a client see a failed response as an incomplete transfer. The [book chapter](https://noclue.github.io/midiserde/blocking.html) covers the value contract, what a client sees when sending fails, and the tiny_http choices the helpers exist to get right. `blocking_ureq` and `blocking_tiny_http` in the examples crate are complete programs.
 
 ## Features
 
