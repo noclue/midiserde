@@ -10,11 +10,33 @@
 //! - **base64** — [`with::base64`]: `Vec<u8>` as a standard base64 string.
 //! - **jiff** — [`with::jiff`]: `jiff::Timestamp` and `jiff::SignedDuration`.
 //! - **time** — [`with::time`]: `time::OffsetDateTime` and `time::Duration`.
+//! - **stream** — [`stream`]: streaming JSON serialization into an `http_body::Body`.
+//!   Requires Rust 1.85. It does not support `wasm32`.
+//! - **blocking** — [`blocking`]: streaming JSON through `std::io::Read`, for
+//!   blocking clients and servers. Requires Rust 1.78. It supports `wasm32`.
+//! - **ureq** — [`blocking::ureq`]: `ureq` helpers for a JSON request body.
+//!   Requires Rust 1.85. It does not support `wasm32`.
+//! - **tiny_http** — [`blocking::tiny_http`]: `tiny_http` helpers for a JSON
+//!   response. Requires Rust 1.78. It does not support `wasm32`.
 //! - **chrono** (deprecated) — `with::{rfc3339, timestamp, time_delta}` for
 //!   chrono types. chrono is unmaintained; use `jiff` or `time` instead.
-//! - **full** — all of the above.
+//! - **full** — all of the above except `stream`, `ureq` and `tiny_http`.
 
 #![cfg_attr(docsrs, feature(doc_cfg))]
+
+#[cfg(test)]
+extern crate self as midiserde;
+
+// One include. `stream` and `blocking` tests both use these generators, and
+// Clippy rejects loading the same file as two modules.
+#[cfg(all(
+    test,
+    any(feature = "stream", feature = "blocking"),
+    feature = "macros",
+    feature = "base64"
+))]
+#[path = "../tests/support/stream_fuzz_gen.rs"]
+mod stream_fuzz_gen;
 
 // Traits only; macros come from midi-internal to avoid conflict with miniserde's derive macros.
 pub use miniserde::de::Deserialize;
@@ -26,6 +48,32 @@ pub use value::{from_value, replay_value_to_visitor, to_value};
 
 #[cfg(feature = "macros")]
 pub use midi_internal::{Deserialize, Serialize};
+
+#[cfg(all(feature = "stream", target_arch = "wasm32"))]
+compile_error!(
+    "midiserde's `stream` feature does not support wasm32. Enable it only for other targets."
+);
+
+#[cfg(all(feature = "stream", not(target_arch = "wasm32")))]
+#[cfg_attr(docsrs, doc(cfg(feature = "stream")))]
+pub mod stream;
+
+#[cfg(all(feature = "ureq", target_arch = "wasm32"))]
+compile_error!(
+    "midiserde's `ureq` feature does not support wasm32. Enable it only for other targets."
+);
+
+#[cfg(all(feature = "tiny_http", target_arch = "wasm32"))]
+compile_error!(
+    "midiserde's `tiny_http` feature does not support wasm32. Enable it only for other targets."
+);
+
+#[cfg(any(feature = "stream", feature = "blocking"))]
+mod json_stream;
+
+#[cfg(feature = "blocking")]
+#[cfg_attr(docsrs, doc(cfg(feature = "blocking")))]
+pub mod blocking;
 
 pub mod with;
 
@@ -182,5 +230,43 @@ where
     fn create_flatten_map(
     ) -> Box<dyn FlattenMap<std::collections::BTreeMap<std::string::String, V>>> {
         Box::new(MapFlattenMap::<V>::new())
+    }
+}
+
+/// Deref-forwarding wrapper (for example `Shared(Arc::new(value))`).
+///
+/// `miniserde` implements [`Serialize`] for `&T` and `Box<T>` but not for
+/// `Arc<T>` or `Rc<T>`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Shared<P>(pub P);
+
+impl<P> std::ops::Deref for Shared<P>
+where
+    P: std::ops::Deref,
+{
+    type Target = P::Target;
+
+    fn deref(&self) -> &P::Target {
+        &self.0
+    }
+}
+
+impl<P> miniserde::Serialize for Shared<P>
+where
+    P: std::ops::Deref,
+    P::Target: miniserde::Serialize,
+{
+    fn begin(&self) -> miniserde::ser::Fragment<'_> {
+        (**self).begin()
+    }
+}
+
+impl<P> SerializeMapBuilder for Shared<P>
+where
+    P: std::ops::Deref,
+    P::Target: SerializeMapBuilder,
+{
+    fn create_ser_map(&self) -> Box<dyn miniserde::ser::Map + '_> {
+        (**self).create_ser_map()
     }
 }

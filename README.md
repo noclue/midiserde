@@ -17,6 +17,7 @@ A set of utilities that enhance [miniserde](https://github.com/dtolnay/miniserde
 - **Embedded and WebAssembly** — Strip serde monomorphization bloat, slash executable size, and cut compile times. Miniserde's simpler trait design generates far less monomorphized code than serde's.
 - **Large API bindings** — SDKs and clients with thousands of data types can reduce bloat by many megabytes by switching to miniserde + midiserde instead of serde.
 - **Lightweight services** — Fast builds and smaller binaries without sacrificing attribute-based customization.
+- **Large documents over HTTP** — dumps and backups of configurations, database exports, desired and actual infrastructure state. Stream them through reqwest, axum or hyper with at most 64 KiB of output buffering per transfer, instead of building the whole JSON in memory. Each transfer is limited to 64 KiB of those buffers while it is live. Measured on an Apple M5 with 32 GiB of RAM, streaming 1.00 GiB of JSON added 212 KiB above the live heap on the call that starts the worker pool, and building the string added 1.00 GiB. That 64 KiB is the serialized output, not the value: an in-memory document is still there, and streaming removes the serialized copy.
 
 ## Installation
 
@@ -27,7 +28,7 @@ midiserde = "0.1"
 
 The `macros` feature is enabled by default, providing `Deserialize` and `Serialize` derive macros.
 
-For runnable examples, run `cargo run -p midiserde_examples --example <name>` with: `rename`, `defaults`, `flatten`, `skip`, `skip_serializing_if`, `custom_with`, `base64`, `chrono`, `jiff`, `time`, `two_stage`.
+For runnable examples, run `cargo run -p midiserde_examples --example <name>` with: `rename`, `defaults`, `flatten`, `skip`, `skip_serializing_if`, `custom_with`, `base64`, `chrono`, `jiff`, `time`, `two_stage`, `stream_axum`, `stream_reqwest`, `stream_memory`, `blocking_ureq`, `blocking_tiny_http`.
 
 ## Usage
 
@@ -168,6 +169,56 @@ struct Config {
 }
 ```
 
+## Streaming JSON over HTTP
+
+Some documents are large by nature: configuration dumps and backups, database exports, and the desired and actual state of infrastructure. `json::to_string` builds the whole document before the first byte is sent. `midiserde::stream` writes that JSON into an `http_body::Body` in fixed-size chunks while reqwest, axum, or hyper sends it, so each transfer keeps at most 64 KiB of output buffers by default.
+
+```toml
+midiserde = { version = "0.1", features = ["stream"] }
+```
+
+```rust
+use midiserde::stream::BodySerializer;
+
+let ser = BodySerializer::new();
+let response = client
+    .post("http://localhost:8080/items")
+    .header(reqwest::header::CONTENT_TYPE, "application/json")
+    .body(reqwest::Body::wrap(ser.to_body(value)))
+    .send()
+    .await?;
+```
+
+```rust
+// In an axum handler:
+([(CONTENT_TYPE, "application/json")], axum::body::Body::new(ser.to_body(value)))
+```
+
+The [book chapter](https://noclue.github.io/midiserde/stream.html) is a longer guide, and [the article](https://noclue.github.io/midiserde/stream_article.html) is the story of why the module is shaped this way. `stream_axum` and `stream_reqwest` in the examples crate are complete programs. The API docs are at [docs.rs](https://docs.rs/midiserde/latest/midiserde/stream/index.html).
+
+## Blocking streaming
+
+`midiserde::blocking` writes the same JSON through `std::io::Read`. [`JsonReader`](https://docs.rs/midiserde/latest/midiserde/blocking/struct.JsonReader.html) borrows the value and serializes it on the caller's thread, into the buffer passed to `read`. It starts no threads and does not require `Send`. `to_reader` has no length. `to_sized_reader` walks the value once so a transport can set `Content-Length`.
+
+```toml
+midiserde = { version = "0.1", features = ["ureq"] }
+```
+
+```rust
+use midiserde::blocking::ureq::RequestBuilderExt;
+
+agent.post(url).send_json_stream(&value)?;
+agent.post(url).send_json_stream_sized(&value)?;
+```
+
+```rust
+use midiserde::blocking::tiny_http::{respond_json, Framing};
+
+respond_json(request, 200, &value, Framing::Sized)?;
+```
+
+`Framing::Sized` is the framing that lets a client see a failed response as an incomplete transfer. The [book chapter](https://noclue.github.io/midiserde/blocking.html) covers the value contract, what a client sees when sending fails, and the tiny_http choices the helpers exist to get right. `blocking_ureq` and `blocking_tiny_http` in the examples crate are complete programs.
+
 ## Features
 
 | Feature | Default | Description |
@@ -177,7 +228,21 @@ struct Config {
 | `jiff` | - | `with::jiff::{rfc3339, timestamp, signed_duration}`. Requires Rust 1.85. Time zone data is not included. |
 | `time` | - | `with::time::{rfc3339, timestamp, duration}`. Requires Rust 1.88. |
 | `chrono` | - | Deprecated. `rfc3339`, `timestamp`, `time_delta` for chrono types |
-| `full` | - | All optional features (handy for tests) |
+| `stream` | - | Streaming JSON into an `http_body::Body`, for reqwest, axum and hyper. Requires Rust 1.85. Does not support `wasm32`. |
+| `blocking` | - | Streaming JSON through `std::io::Read`. Requires Rust 1.78. Supports `wasm32`. |
+| `ureq` | - | `blocking::ureq` helpers for a ureq request body. Requires Rust 1.85. Does not support `wasm32`. |
+| `tiny_http` | - | `blocking::tiny_http` helpers for a tiny_http response. Requires Rust 1.78. Does not support `wasm32`. |
+| `full` | - | All optional features except `stream`, `ureq` and `tiny_http` (handy for tests). Includes `blocking`. |
+
+The `stream`, `ureq` and `tiny_http` features do not build on any `wasm32` target. `blocking` does. If your crate also targets `wasm32`, enable `stream`, `ureq` or `tiny_http` only in a target-specific dependency table. This needs Cargo's feature resolver 2 or later (the default for edition 2021 packages; a virtual workspace must set `resolver = "2"`):
+
+```toml
+[dependencies]
+midiserde = "0.1"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+midiserde = { version = "0.1", features = ["stream"] }
+```
 
 ## License
 

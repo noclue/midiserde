@@ -4,4 +4,4 @@ authors = ["Kiril Karaatanasov, Opus 4.6, Gemini 3"]
 language = "en"
 
 [output.html]
-git-repository-url = "https://codeberg.org/noclue/midiserde"
+git-repository-url = "https://github.com/noclue/midiserde"

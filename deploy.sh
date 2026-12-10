@@ -11,7 +11,7 @@ cd "$(dirname "$0")"
 
 DOCS_DIR=docs
 WORKTREE=$DOCS_DIR/book
-REMOTE=codeberg
+REMOTE=github
 BRANCH=pages
 
 # First run: create orphan pages branch if it doesn't exist
