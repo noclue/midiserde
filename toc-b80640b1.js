@@ -8,7 +8,7 @@ class MDBookSidebarScrollbox extends HTMLElement {
         super();
     }
     connectedCallback() {
-        this.innerHTML = '<ol class="chapter"><li class="chapter-item expanded "><span class="chapter-link-wrapper"><a href="index.html"><strong aria-hidden="true">1.</strong> Introduction</a></span></li><li class="chapter-item expanded "><span class="chapter-link-wrapper"><a href="guide.html"><strong aria-hidden="true">2.</strong> Usage Guide</a></span></li><li class="chapter-item expanded "><span class="chapter-link-wrapper"><a href="flatten_article.html"><strong aria-hidden="true">3.</strong> Building #[flatten]: a Rust ownership puzzle</a></span></li><li class="chapter-item expanded "><span class="chapter-link-wrapper"><a href="changelog.html"><strong aria-hidden="true">4.</strong> Changelog</a></span></li></ol>';
+        this.innerHTML = '<ol class="chapter"><li class="chapter-item expanded "><span class="chapter-link-wrapper"><a href="index.html"><strong aria-hidden="true">1.</strong> Introduction</a></span></li><li class="chapter-item expanded "><span class="chapter-link-wrapper"><a href="guide.html"><strong aria-hidden="true">2.</strong> Usage Guide</a></span></li><li class="chapter-item expanded "><span class="chapter-link-wrapper"><a href="stream.html"><strong aria-hidden="true">3.</strong> Streaming JSON over HTTP</a></span></li><li class="chapter-item expanded "><span class="chapter-link-wrapper"><a href="blocking.html"><strong aria-hidden="true">4.</strong> Blocking streaming</a></span></li><li class="chapter-item expanded "><span class="chapter-link-wrapper"><a href="flatten_article.html"><strong aria-hidden="true">5.</strong> Building #[flatten]: a Rust ownership puzzle</a></span></li><li class="chapter-item expanded "><span class="chapter-link-wrapper"><a href="stream_article.html"><strong aria-hidden="true">6.</strong> Streaming large JSON without a second copy</a></span></li><li class="chapter-item expanded "><span class="chapter-link-wrapper"><a href="changelog.html"><strong aria-hidden="true">7.</strong> Changelog</a></span></li></ol>';
         // Set the current, active page, and reveal it if it's hidden
         let current_page = document.location.href.toString().split('#')[0].split('?')[0];
         if (current_page.endsWith('/')) {
@@ -23,7 +23,8 @@ class MDBookSidebarScrollbox extends HTMLElement {
                 link.href = path_to_root + href;
             }
             // The 'index' page is supposed to alias the first chapter in the book.
-            if (link.href === current_page
+            // Check both with and without the '.html' suffix to be robust against pretty URLs
+            if (link.href.replace(/\.html$/, '') === current_page.replace(/\.html$/, '')
                 || i === 0
                 && path_to_root === ''
                 && current_page.endsWith('/index.html')) {
