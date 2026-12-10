@@ -2,6 +2,8 @@
 
 `midiserde::blocking` writes a `Serialize` value as JSON through `std::io::Read`. [`JsonReader`](https://docs.rs/midiserde/latest/midiserde/blocking/struct.JsonReader.html) borrows the value and fills the buffer passed to `read`, on the caller's thread. It starts no threads, keeps no output buffer of its own, and does not require `Send` or `'static`.
 
+For async transports (reqwest, axum, hyper), see [Streaming JSON over HTTP](./stream.md).
+
 `to_reader` walks the value once, while it is read. `to_sized_reader` walks it once up front, reports that length from `content_length`, and walks it again while it is read. The `ureq` and `tiny_http` features are helpers around that reader. Anything else that takes a `Read` can use the reader directly.
 
 The feature needs Rust 1.78. It supports `wasm32`.

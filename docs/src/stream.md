@@ -2,6 +2,8 @@
 
 `midiserde::stream` writes a `Serialize` value into an `http_body::Body` in fixed-size chunks while the transport sends them. Each body keeps at most `buffer_count × buffer_size` of that serialized output alive at once. The default is 2 × 32 KiB, which is 64 KiB, whatever the document's size.
 
+This chapter is for async transports. For blocking clients and servers (ureq, tiny_http, anything that takes `std::io::Read`), see [Blocking streaming](./blocking.md). It needs no worker thread and no `Send`.
+
 ## Why stream
 
 Some payloads are large because of what they are: a dump of a large configuration, a configuration backup, a database export, the desired state of a fleet, the actual state of that fleet. Sending or serving them is where memory blows up.
@@ -40,7 +42,7 @@ The string peak is the `String`'s capacity. It grows by doubling and keeps that 
 midiserde = { version = "0.1", features = ["stream"] }
 ```
 
-The feature needs Rust 1.85. It does not build on `wasm32`.
+The feature needs Rust 1.85. It does not build on `wasm32`. Use `blocking` there.
 
 A server keeps one `BodySerializer` in application state and clones it into each handler. The clone shares settings and worker threads. `GET /products` is chunked. `GET /products/sized` has a `Content-Length`. Both set `Content-Type`.
 
@@ -126,7 +128,7 @@ Build one `BodySerializer` when the application starts, keep it in state, and cl
 | `buffer_size` | 32 KiB | Bytes in each new chunk, so the size of each frame | Larger means fewer frames and fewer handoffs to the worker, and more memory per body. It does not change poll latency: the worker fills chunks, and `poll_frame` only passes them along. |
 | `worker_count` | Shared pool, at most 4 | Threads for this serializer only | Set it when some values are slow to serialize or drop, so they do not delay bodies on the shared pool. |
 
-Reading rows with blocking I/O inside `Serialize` stalls every other body on that worker. Give that serializer its own workers.
+Synchronous I/O inside `Serialize`, such as reading rows from a file or database, stalls every other body on that worker. Give that serializer its own workers.
 
 ## Memory and backpressure
 
@@ -189,6 +191,7 @@ The details are in the [module docs](https://docs.rs/midiserde/latest/midiserde/
 - `Drop` runs on the worker, including when the body is dropped unread. The worker stack is Rust's default for spawned threads, normally 2 MiB, which `LocalPoolHandle` cannot change. `RUST_MIN_STACK`, set before the process starts, changes it. A value that drops safely on the main thread can overflow a worker stack and abort the process.
 - The library starts background threads and never joins them. Do not use these types after `fork()`: the child has no worker threads, and a body can stay pending.
 - There is no `wasm32` support, because the workers are operating-system threads. A crate that also targets `wasm32` enables `stream` only for other targets, in a `cfg(not(target_arch = "wasm32"))` dependency table. The crate's feature resolver must be version 2 or later, which is the default for edition 2021.
+- `!Send` values, the caller's thread-locals and `Drop` on the caller's thread: use [`blocking`](./blocking.md) instead. It runs `Serialize` inside `read`, on the caller's thread.
 - The feature requires Rust 1.85. `cargo +1.85 check -p midiserde --features stream` passes.
 
 ## Performance
