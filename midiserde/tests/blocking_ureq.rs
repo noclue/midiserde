@@ -290,6 +290,30 @@ fn ureq_sized_send_spins_when_the_reader_ends_before_content_length() {
     );
 }
 
+fn serve_follow_up_get(listener: TcpListener) {
+    listener.set_nonblocking(true).unwrap();
+    let started = Instant::now();
+    let mut stream = loop {
+        match listener.accept() {
+            Ok((stream, _)) => break stream,
+            Err(err) if err.kind() == ErrorKind::WouldBlock => {
+                assert!(
+                    started.elapsed() < Duration::from_secs(2),
+                    "no fresh connection for the follow-up GET"
+                );
+                thread::sleep(Duration::from_millis(10));
+            }
+            Err(err) => panic!("{err}"),
+        }
+    };
+
+    // Closing with unread request bytes can abort the connection on Windows.
+    stream.set_nonblocking(false).unwrap();
+    let request = http1::read_headers(&mut stream).expect("follow-up request headers");
+    assert!(request.prelude.starts_with("GET / "), "{request:?}");
+    write_response(&mut stream, 200, "OK", "", b"pong").unwrap();
+}
+
 #[test]
 fn ureq_drops_a_connection_after_a_read_error_and_does_not_reuse_it() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -299,26 +323,8 @@ fn ureq_drops_a_connection_after_a_read_error_and_does_not_reuse_it() {
         first.set_read_timeout(Some(Duration::from_secs(2))).ok();
         let first_request = http1::read_http(&mut first);
         drop(first);
-        listener.set_nonblocking(true).unwrap();
-        let started = Instant::now();
-        let second = loop {
-            match listener.accept() {
-                Ok(pair) => break Some(pair),
-                Err(err) if err.kind() == ErrorKind::WouldBlock => {
-                    if started.elapsed() > Duration::from_secs(2) {
-                        break None;
-                    }
-                    thread::sleep(Duration::from_millis(10));
-                }
-                Err(err) => panic!("{err}"),
-            }
-        };
-        let mut second_ok = false;
-        if let Some((mut stream, _)) = second {
-            let _ = write_response(&mut stream, 200, "OK", "", b"pong");
-            second_ok = true;
-        }
-        (first_request.ok(), second_ok)
+        serve_follow_up_get(listener);
+        first_request
     });
 
     let http = agent();
@@ -331,15 +337,10 @@ fn ureq_drops_a_connection_after_a_read_error_and_does_not_reuse_it() {
     assert_eq!(io_error(&err).kind(), ErrorKind::InvalidData);
     let response = http.get(url_for(addr)).call().unwrap();
     assert_eq!(response.status(), 200);
-    let (first, second_ok) = server.join().unwrap();
-    let first = first.expect("first request headers");
+    let first = server.join().unwrap().expect("first request headers");
     assert!(
         first.ended_early,
         "failed upload was not cut short: {first:?}"
-    );
-    assert!(
-        second_ok,
-        "the request after the error did not arrive on a new connection"
     );
 }
 
@@ -359,23 +360,7 @@ fn ureq_does_not_reuse_a_connection_after_a_panic_in_read() {
         first.set_read_timeout(Some(Duration::from_secs(2))).ok();
         let _ = http1::read_http(&mut first);
         drop(first);
-        listener.set_nonblocking(true).unwrap();
-        let started = Instant::now();
-        loop {
-            match listener.accept() {
-                Ok((mut stream, _)) => {
-                    write_response(&mut stream, 200, "OK", "", b"pong").unwrap();
-                    return true;
-                }
-                Err(err) if err.kind() == ErrorKind::WouldBlock => {
-                    if started.elapsed() > Duration::from_secs(2) {
-                        return false;
-                    }
-                    thread::sleep(Duration::from_millis(10));
-                }
-                Err(err) => panic!("{err}"),
-            }
-        }
+        serve_follow_up_get(listener);
     });
 
     let http = agent();
@@ -386,8 +371,5 @@ fn ureq_does_not_reuse_a_connection_after_a_panic_in_read() {
     assert!(panicked.is_err());
     let response = http.get(&url).call().unwrap();
     assert_eq!(response.status(), 200);
-    assert!(
-        server.join().unwrap(),
-        "no fresh connection after the panic"
-    );
+    server.join().unwrap();
 }
