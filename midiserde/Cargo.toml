@@ -64,7 +64,8 @@ time = { version = "0.3", features = ["formatting", "parsing", "macros", "serde-
 criterion = "0.8"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-trybuild = { version = "1.0", features = ["diff"] }
+# Discover enabled features with Cargo 1.100's new build directory layout.
+trybuild = { version = "1.0.127", features = ["diff"] }
 arbitrary = { version = "1", features = ["derive"] }
 arbtest = "0.3"
 socket2 = "0.6"
