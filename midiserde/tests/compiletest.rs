@@ -60,7 +60,6 @@ fn attribute_mistake_warnings_can_be_allowed() {
 fn streaming_accepts_recursive_types() {
     let t = trybuild::TestCases::new();
     t.pass("tests/stream_compile/pass_*.rs");
-    t.compile_fail("tests/stream_compile/fail_*.rs");
 }
 
 #[cfg(feature = "blocking")]

@@ -259,6 +259,26 @@ impl std::error::Error for StreamError {}
 /// The body has no exact size hint, so an HTTP/1.1 transport sends it chunked.
 /// See [Chunked or sized](crate::stream#chunked-or-sized).
 ///
+#[cfg_attr(
+    feature = "macros",
+    doc = r#"
+The worker takes ownership of the whole value, so even fields skipped during
+serialization must be `Send`. For example, `Rc` cannot cross threads:
+
+```compile_fail,E0277
+use std::rc::Rc;
+
+#[derive(midiserde::Serialize)]
+struct Holds {
+    n: u32,
+    #[mini(skip_serializing)]
+    rc: Rc<u8>,
+}
+
+let _ = midiserde::stream::to_body(Holds { n: 1, rc: Rc::new(1) });
+```
+"#
+)]
 /// # Panics
 ///
 /// Panics if the shared worker pool cannot be created. Creating that pool
