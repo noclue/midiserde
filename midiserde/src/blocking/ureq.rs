@@ -1,4 +1,4 @@
-//! [`ureq`](::ureq) helpers for a JSON request body.
+//! [`ureq`] helpers for a JSON request body.
 //!
 //! [`RequestBuilderExt::send_json_stream`] sends a chunked body.
 //! [`RequestBuilderExt::send_json_stream_sized`] sets `Content-Length` from one
@@ -23,8 +23,8 @@
 //! ```
 //!
 //! A length change on the sized helper reaches the caller as
-//! [`ureq::Error::Io`](::ureq::Error::Io) with
-//! [`ErrorKind::InvalidData`](std::io::ErrorKind::InvalidData). The inner error
+//! [`ureq::Error::Io`] with
+//! [`ErrorKind::InvalidData`]. The inner error
 //! downcasts to [`LengthMismatch`](crate::blocking::LengthMismatch). The length
 //! pass runs before the connection is opened. A panic there leaves the call
 //! before any I/O.
@@ -40,7 +40,7 @@
 //!
 //! ureq does not follow a 307 or 308 for a request that has a body, so these
 //! helpers do not read the value twice for a redirect. The caller gets
-//! [`ureq::Error::RedirectFailed`](::ureq::Error::RedirectFailed).
+//! [`ureq::Error::RedirectFailed`].
 //!
 //! Requires the `ureq` feature and Rust 1.85. It does not support `wasm32`.
 
@@ -52,7 +52,7 @@ use miniserde::ser::Serialize;
 
 use super::JsonReader;
 
-/// Adds a JSON body to a [`ureq`](::ureq) request that already has a body.
+/// Adds a JSON body to a [`ureq`] request that already has a body.
 pub trait RequestBuilderExt {
     /// Send `value` as a chunked JSON body.
     ///

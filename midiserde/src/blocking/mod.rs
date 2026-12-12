@@ -1,8 +1,8 @@
-//! Streams a [`Serialize`](miniserde::Serialize) value as JSON through
+//! Streams a [`Serialize`] value as JSON through
 //! [`std::io::Read`].
 //!
 //! [`JsonReader`] borrows the value and serializes it on the caller's thread,
-//! into the buffer passed to [`Read::read`](std::io::Read::read). It starts no
+//! into the buffer passed to [`Read::read`]. It starts no
 //! threads and does not require `Send` or `'static`. [`to_reader`] has no
 //! length. [`to_sized_reader`] walks the value once up front so a transport
 //! can set `Content-Length`.
@@ -28,8 +28,8 @@
 //!   reads the clock, draws random numbers or reruns a query breaks this, and
 //!   so do `skip_serializing_if` and `with` adapters whose answers change.
 //!
-//! If a sized reader's second pass has a different length, [`Read::read`](std::io::Read::read)
-//! returns [`ErrorKind::InvalidData`](std::io::ErrorKind::InvalidData) carrying
+//! If a sized reader's second pass has a different length, [`Read::read`]
+//! returns [`ErrorKind::InvalidData`] carrying
 //! a [`LengthMismatch`], instead of the bytes that would make a wrong body
 //! look complete. The error is the same struct the async body uses. Callers
 //! get it back with `err.get_ref().and_then(|e| e.downcast_ref::<LengthMismatch>())`.
@@ -40,7 +40,7 @@
 //!
 //! # Panics
 //!
-//! A panic in `Serialize` during [`Read::read`](std::io::Read::read) unwinds
+//! A panic in `Serialize` during [`Read::read`] unwinds
 //! through `read` to the caller. The reader is then poisoned: every later
 //! `read` returns an error, including `read(&mut [])`, because an unpoisoned
 //! reader would look like a clean end of file and the body would be silently
@@ -92,7 +92,7 @@ mod tests;
 ///
 /// Construct it with [`JsonReader::new`], [`JsonReader::sized`], [`to_reader`]
 /// or [`to_sized_reader`]. The buffer size is whatever the caller passes to
-/// [`Read::read`](std::io::Read::read). The reader allocates no output buffer
+/// [`Read::read`]. The reader allocates no output buffer
 /// of its own.
 ///
 /// `JsonReader` is not [`Send`] and not [`UnwindSafe`](std::panic::UnwindSafe).
@@ -115,7 +115,7 @@ enum Status {
 
 impl<'a> JsonReader<'a> {
     /// A reader with no length. The value is not walked until the first
-    /// [`Read::read`](std::io::Read::read) that is given a non-empty buffer.
+    /// [`Read::read`] that is given a non-empty buffer.
     ///
     /// `T: Sized` because the reader stores `&dyn Serialize`, and `&T` coerces
     /// to that only when `T` is sized. A caller holding `s: &str`, a slice or
@@ -129,7 +129,7 @@ impl<'a> JsonReader<'a> {
     ///
     /// This walks `value` once before returning. A panic in that pass leaves
     /// this function before a body is sent. The streaming pass walks it again,
-    /// and [`Read::read`](std::io::Read::read) returns [`LengthMismatch`] if
+    /// and [`Read::read`] returns [`LengthMismatch`] if
     /// that pass has a different length. See
     /// [the value contract](crate::blocking#the-value-must-not-change-while-it-is-written).
     pub fn sized<T: Serialize>(value: &'a T) -> Self {

@@ -1,4 +1,4 @@
-//! [`tiny_http`](::tiny_http) helpers for a JSON response.
+//! [`tiny_http`] helpers for a JSON response.
 //!
 //! [`json_response`] builds a 200 response with `Content-Type: application/json`.
 //! Add headers or change the status with tiny_http's `with_header` and
@@ -47,13 +47,13 @@
 //! # `ResponseBox`
 //!
 //! Handlers that return `Response<Box<dyn Read + Send>>` cannot box a
-//! [`JsonReader`](crate::blocking::JsonReader). The reader is not [`Send`].
+//! [`JsonReader`]. The reader is not [`Send`].
 //! Take the `Request` and call [`respond_json`], or build the response with
 //! [`json_response`] and call `respond`, instead of boxing it.
 //!
 //! # Behaviours to know when skipping these helpers
 //!
-//! A [`JsonReader`](crate::blocking::JsonReader) is any other `Read`, and it
+//! A [`JsonReader`] is any other `Read`, and it
 //! works as a tiny_http body without this module. The helper exists because a
 //! few of tiny_http's choices are easy to miss:
 //!
@@ -135,7 +135,7 @@ pub enum Framing {
 ///
 /// On HTTP/1.0, and when `TE` resolves to `identity`, a sized body whose
 /// length is `usize::MAX` or more returns
-/// [`ErrorKind::InvalidInput`](std::io::ErrorKind::InvalidInput). tiny_http
+/// [`ErrorKind::InvalidInput`]. tiny_http
 /// would buffer that body. On HTTP/1.1 without that `TE` the same length is
 /// sent chunked, with the reader still sized. This only comes up on 32-bit
 /// targets.

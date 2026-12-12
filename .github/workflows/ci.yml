@@ -1,0 +1,166 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  # Weekly, because `Cargo.lock` is not committed: new dependency releases, new
+  # security advisories and new Rust versions can break an unchanged tree.
+  schedule:
+    - cron: "0 6 * * 1"
+
+# `pull_request` (not `pull_request_target`) runs fork PRs with a read-only
+# token and no secrets, so it is safe to run on untrusted code.
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+# Every job checks `github.server_url`: Gitea and Forgejo can also pick up
+# `.github/workflows`, and there these jobs would wait forever for an
+# `ubuntu-latest` runner. On those servers they are skipped instead.
+
+jobs:
+  test:
+    name: test (${{ matrix.os }})
+    if: github.server_url == 'https://github.com'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      # Includes the doc tests.
+      - run: cargo test --workspace --all-features
+      - name: Run examples
+        shell: bash
+        run: |
+          for example in midiserde_examples/examples/*.rs; do
+            cargo run -p midiserde_examples --example "$(basename "$example" .rs)"
+          done
+
+  features:
+    name: feature combinations
+    if: github.server_url == 'https://github.com'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      # Only the library: most integration tests need `macros`.
+      - name: Each feature builds alone
+        run: |
+          for feature in "" macros base64 chrono jiff time stream blocking ureq tiny_http; do
+            echo "::group::features: ${feature:-none}"
+            cargo clippy -p midiserde --no-default-features --features "$feature" -- -D warnings
+            echo "::endgroup::"
+          done
+      - name: Tests pass without the other features
+        run: |
+          for features in macros full blocking,macros,base64 ureq,macros,base64 tiny_http,macros,base64; do
+            echo "::group::features: $features"
+            cargo test -p midiserde --no-default-features --features "$features"
+            echo "::endgroup::"
+          done
+      # `full` leaves out the features that do not support wasm32.
+      - name: wasm32
+        run: cargo check -p midiserde --target wasm32-unknown-unknown --no-default-features --features full
+
+  # The minimum Rust versions in the README feature table. Library only: the
+  # dev-dependencies need newer versions.
+  msrv:
+    name: Rust ${{ matrix.rust }} (${{ matrix.features }})
+    if: github.server_url == 'https://github.com'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rust: "1.78"
+            features: blocking,tiny_http
+          - rust: "1.85"
+            features: jiff,stream,ureq
+          - rust: "1.88"
+            features: time
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      # Resolved by stable, so that an old Cargo only has to read the result.
+      - run: cargo generate-lockfile
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ matrix.rust }}
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo check --locked -p midiserde --no-default-features --features ${{ matrix.features }}
+
+  lint:
+    if: github.server_url == 'https://github.com'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-features --all-targets -- -D warnings
+      - run: cargo doc --workspace --all-features --no-deps
+        env:
+          RUSTDOCFLAGS: -D warnings
+
+  # Security advisories, licenses, banned crates and sources. See `deny.toml`.
+  deny:
+    name: cargo-deny
+    if: github.server_url == 'https://github.com'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: taiki-e/install-action@cargo-deny
+      - run: cargo deny --all-features check
+
+  # Miri checks the serializer's `unsafe` code for undefined behavior under
+  # both aliasing models.
+  miri:
+    name: miri (${{ matrix.model }})
+    if: github.server_url == 'https://github.com'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - model: stacked borrows
+            flags: ""
+          - model: tree borrows
+            flags: -Zmiri-tree-borrows
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      MIRIFLAGS: ${{ matrix.flags }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: miri
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo miri setup
+      # The `stream::` filter also matches `json_stream::`.
+      - run: >-
+          cargo miri test -p midiserde --features stream,blocking,macros,base64 --lib -- stream:: blocking::
