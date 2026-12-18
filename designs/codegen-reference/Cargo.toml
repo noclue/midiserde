@@ -1,0 +1,19 @@
+[package]
+name = "midiserde-codegen-reference"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[[test]]
+name = "reference"
+path = "reference.rs"
+
+[features]
+derive-baseline = ["midiserde/macros"]
+
+[dev-dependencies]
+midiserde = { path = "../../midiserde", default-features = false }
+# Only the stand-in for the proposed midiserde::protocol module needs this.
+miniserde = "0.1"
