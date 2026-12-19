@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.4
+
+### Improvements
+
+- **`midiserde::protocol`**: public re-exports of the miniserde visitor modules, `make_place`, `Error`, and `Result`. Generated code and the derive macros use this path. Derives can still name a local `midiserde` crate, including `extern crate self as midiserde`.
+- **`midiserde::codegen`**: optional re-export of the builder. Enable the `codegen` feature in a build script or offline generator. Runtime crates leave it off.
+- **`midiserde_codegen` 0.1.4**: a builder for build scripts and offline generators. It returns formatted `Serialize` and `Deserialize` impls for types the caller already declares. Unknown object keys can be ignored, rejected, or captured. String enums can keep an open fallback. Optional fields choose null and omission explicitly.
+- **`midi-codegen-core` 0.1.4**: the shared plan, naming, and enum emitter behind the derive macros and `midiserde_codegen`. Struct emission still has separate derive and builder lowerings. It is a normal library and does not depend on the runtime.
+
+The four published crates share version 0.1.4. The runtime and `midi-internal` stay pinned to the same version. Generated headers name midiserde 0.1.4 as the minimum runtime. The host crates build on Rust 1.71. Generated source follows the runtime's existing feature floors.
+
 ## 0.1.3
 
 ### Improvements

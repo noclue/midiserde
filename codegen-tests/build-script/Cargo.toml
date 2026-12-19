@@ -1,0 +1,15 @@
+[workspace]
+resolver = "2"
+
+[package]
+name = "row-build"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Build-script quick start: generate a Row JSON impl into OUT_DIR."
+
+[dependencies]
+midiserde = { path = "../../midiserde", version = "0.1.4", default-features = false }
+
+[build-dependencies]
+midiserde = { path = "../../midiserde", version = "0.1.4", default-features = false, features = ["codegen"] }

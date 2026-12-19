@@ -221,6 +221,7 @@ respond_json(request, 200, &value, Framing::Sized)?;
 | Feature | Default | Description |
 |---------|---------|-------------|
 | `macros` | yes | Enable `Deserialize` and `Serialize` derive macros |
+| `codegen` | - | Re-export `midiserde_codegen` as `midiserde::codegen` for build scripts and offline generators |
 | `base64` | - | `midiserde::with::base64` for `Vec<u8>` |
 | `jiff` | - | `with::jiff::{rfc3339, timestamp, signed_duration}`. Requires Rust 1.85. Time zone data is not included. |
 | `time` | - | `with::time::{rfc3339, timestamp, duration}`. Requires Rust 1.88. |
@@ -229,7 +230,7 @@ respond_json(request, 200, &value, Framing::Sized)?;
 | `blocking` | - | Streaming JSON through `std::io::Read`. Requires Rust 1.78. Supports `wasm32`. |
 | `ureq` | - | `blocking::ureq` helpers for a ureq request body. Requires Rust 1.85. Does not support `wasm32`. |
 | `tiny_http` | - | `blocking::tiny_http` helpers for a tiny_http response. Requires Rust 1.78. Does not support `wasm32`. |
-| `full` | - | All optional features except `stream`, `ureq` and `tiny_http` (handy for tests). Includes `blocking`. |
+| `full` | - | All wasm-compatible runtime features, including `blocking`. Handy for tests. Host-side `codegen` stays off, as do `stream`, `ureq` and `tiny_http`. |
 
 The `stream`, `ureq` and `tiny_http` features do not build on any `wasm32` target. `blocking` does. If your crate also targets `wasm32`, enable `stream`, `ureq` or `tiny_http` only in a target-specific dependency table. This needs Cargo's feature resolver 2 or later (the default for edition 2021 packages; a virtual workspace must set `resolver = "2"`):
 

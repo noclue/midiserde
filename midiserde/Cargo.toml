@@ -1,12 +1,12 @@
 [package]
 name = "midiserde"
-version = "0.1.3"
-edition = "2021"
-authors = ["Kiril Karaatanasov <karaatanasov@gmail.com>"]
-license = "Apache-2.0"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
 description = "When mini isn't enough and serde is too much"
 readme = "../README.md"
-repository = "https://github.com/noclue/midiserde"
+repository.workspace = true
 documentation = "https://docs.rs/midiserde"
 keywords = ["json", "serde", "miniserde", "streaming", "http"]
 categories = ["encoding", "development-tools::build-utils"]
@@ -36,13 +36,17 @@ tiny_http = { version = "0.12", default-features = false, optional = true }
 # `midi-internal` and `midiserde` are always released together at the same
 # version. Every release updates this pin.
 [dependencies.midi-internal]
-version = "=0.1.3"
-path = "../derive"
+workspace = true
+optional = true
+
+[dependencies.midiserde_codegen]
+workspace = true
 optional = true
 
 [features]
 default = ["macros"]
 macros = ["dep:midi-internal"]
+codegen = ["dep:midiserde_codegen"]
 base64 = ["dep:base64"]
 chrono = ["dep:chrono"]
 jiff = ["dep:jiff"]
@@ -51,9 +55,9 @@ blocking = ["dep:itoa", "dep:zmij"]
 ureq = ["blocking", "dep:ureq"]
 tiny_http = ["blocking", "dep:tiny_http"]
 time = ["dep:time"]
-# All optional features for testing, except `stream`, `ureq` and `tiny_http`,
-# which do not build on wasm32. `blocking` does. Run the excluded features
-# with `--all-features`.
+# All wasm-compatible runtime features, for testing. Host-side `codegen` stays
+# off, as do `stream`, `ureq` and `tiny_http`, which do not build on wasm32.
+# `blocking` does. Run the excluded features with `--all-features`.
 full = ["macros", "base64", "chrono", "jiff", "time", "blocking"]
 
 [dev-dependencies]
@@ -80,6 +84,10 @@ axum-core = "0.5"
 # Document every adapter, each labelled with the feature that enables it.
 all-features = true
 rustdoc-args = ["--cfg", "docsrs"]
+
+[[test]]
+name = "codegen_facade"
+required-features = ["codegen"]
 
 [[example]]
 name = "stream_throughput"

@@ -1,0 +1,11 @@
+[workspace]
+
+[package]
+name = "midiserde_codegen_oracle"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Run the hand-written reference assertions against code from midiserde_codegen."
+
+[dependencies]
+midiserde = { path = "../../midiserde", version = "0.1.4", default-features = false, features = ["base64"] }

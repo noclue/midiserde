@@ -1,0 +1,11 @@
+[workspace]
+
+[package]
+name = "job-sdk"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Monday's job client. It knows queued and done, and keeps anything newer."
+
+[dependencies]
+midiserde = { path = "../../../midiserde", version = "0.1.4", default-features = false }

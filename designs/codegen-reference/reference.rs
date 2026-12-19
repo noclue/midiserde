@@ -3,13 +3,8 @@
 #![deny(warnings)]
 #![forbid(unsafe_code)]
 
-// Remove this shim and import midiserde::protocol when the facade lands.
-mod protocol {
-    pub use miniserde::{de, make_place, ser, Error, Result};
-}
-
+use midiserde::protocol::{self, de, ser, Error, Result};
 use midiserde::{from_value, json, json::Value, to_value, Deserialize, Serialize};
-use protocol::{de, ser, Error, Result};
 use std::borrow::Cow;
 use std::collections::{btree_map, BTreeMap};
 

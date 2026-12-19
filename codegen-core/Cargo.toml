@@ -1,0 +1,19 @@
+[package]
+name = "midi-codegen-core"
+version.workspace = true
+edition.workspace = true
+rust-version = "1.71"
+authors.workspace = true
+license.workspace = true
+description = "Shared JSON implementation emitter for midiserde derives and midiserde_codegen."
+readme = "README.md"
+repository.workspace = true
+documentation = "https://docs.rs/midi-codegen-core"
+keywords = ["json", "codegen", "miniserde"]
+categories = ["development-tools::build-utils", "encoding"]
+
+[dependencies]
+syn = { version = "3", features = ["full"] }
+quote = "1"
+proc-macro2 = "1"
+unicode-normalization = "0.1"

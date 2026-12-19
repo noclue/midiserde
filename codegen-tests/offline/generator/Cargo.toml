@@ -1,0 +1,14 @@
+[workspace]
+
+[package]
+name = "job-generator"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Offline generator for the Monday and Friday job SDKs."
+
+[dependencies]
+midiserde = { path = "../../../midiserde", version = "0.1.4", default-features = false, features = ["codegen"] }
+
+[dev-dependencies]
+midiserde = { path = "../../../midiserde", default-features = false }

@@ -7,6 +7,8 @@
 //!
 //! - **macros** (default: on) — Enables derive macros `Deserialize` and `Serialize`,
 //!   re-exported here for convenience. Use `midiserde = { version = "0.1" }`.
+//! - **codegen** — re-export of `midiserde_codegen` as `midiserde::codegen` for
+//!   build scripts and offline generators. Leave it off in runtime crates.
 //! - **base64** — [`with::base64`]: `Vec<u8>` as a standard base64 string.
 //! - **jiff** — [`with::jiff`]: `jiff::Timestamp` and `jiff::SignedDuration`.
 //! - **time** — [`with::time`]: `time::OffsetDateTime` and `time::Duration`.
@@ -20,7 +22,8 @@
 //!   response. Requires Rust 1.78. It does not support `wasm32`.
 //! - **chrono** (deprecated) — `with::{rfc3339, timestamp, time_delta}` for
 //!   chrono types. chrono is unmaintained; use `jiff` or `time` instead.
-//! - **full** — all of the above except `stream`, `ureq` and `tiny_http`.
+//! - **full** — all wasm-compatible runtime features. Host-side `codegen` stays
+//!   off, as do `stream`, `ureq` and `tiny_http`.
 
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
@@ -43,11 +46,41 @@ pub use miniserde::de::Deserialize;
 pub use miniserde::json;
 pub use miniserde::ser::Serialize;
 
+/// Low-level miniserde APIs used by derived and generated implementations.
+///
+/// Both frontends name traits as `midiserde::Serialize` and
+/// `midiserde::Deserialize`, and name visitors, errors, and `make_place!`
+/// through this module. That keeps a direct `miniserde` dependency out of
+/// downstream crates.
+pub mod protocol {
+    pub use miniserde::{de, make_place, ser, Error, Result};
+}
+
+/// Hooks for the derive macros. Not a stable API.
+///
+/// Generated code does not call into this module. The derive uses
+/// [`__private::derive_default`] so a missing `Option<T>` — including a type alias or a
+/// generic parameter instantiated with `Option` — still starts as `Some(None)`.
+#[doc(hidden)]
+pub mod __private {
+    pub fn derive_default<T: miniserde::de::Deserialize>() -> Option<T> {
+        <T as miniserde::de::Deserialize>::default()
+    }
+}
+
 mod value;
 pub use value::{from_value, replay_value_to_visitor, to_value};
 
 #[cfg(feature = "macros")]
 pub use midi_internal::{Deserialize, Serialize};
+
+/// Generate `Serialize` and `Deserialize` impls from a build script or offline generator.
+///
+/// This is a re-export of `midiserde_codegen`. Enable the `codegen` feature in
+/// the host crate. Runtime consumers do not need it.
+#[cfg(feature = "codegen")]
+#[cfg_attr(docsrs, doc(cfg(feature = "codegen")))]
+pub use midiserde_codegen as codegen;
 
 #[cfg(all(feature = "stream", target_arch = "wasm32"))]
 compile_error!(

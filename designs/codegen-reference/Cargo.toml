@@ -15,5 +15,3 @@ derive-baseline = ["midiserde/macros"]
 
 [dev-dependencies]
 midiserde = { path = "../../midiserde", default-features = false }
-# Only the stand-in for the proposed midiserde::protocol module needs this.
-miniserde = "0.1"

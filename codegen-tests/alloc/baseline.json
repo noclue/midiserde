@@ -1,0 +1,27 @@
+{
+  "tool": "midiserde-alloc-compare",
+  "profile": "release",
+  "iterations": 1000,
+  "batches": 3,
+  "baseline": "P0 derived cases from 39bc593, except derived_sparse to_string which now omits none to match generated; generated cases labeled from the candidate measurement",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "target": "aarch64-apple-darwin",
+  "cases": [
+    {"name":"derived_plain","direction":"from_str","alloc_ops":6,"requested_bytes":400,"raw_alloc_ops":6000,"raw_requested_bytes":400000},
+    {"name":"derived_plain","direction":"to_string","alloc_ops":7,"requested_bytes":248,"raw_alloc_ops":7000,"raw_requested_bytes":248000},
+    {"name":"derived_flatten","direction":"from_str","alloc_ops":7,"requested_bytes":416,"raw_alloc_ops":7000,"raw_requested_bytes":416000},
+    {"name":"derived_flatten","direction":"to_string","alloc_ops":8,"requested_bytes":280,"raw_alloc_ops":8000,"raw_requested_bytes":280000},
+    {"name":"derived_flatten_capture","direction":"from_str","alloc_ops":13,"requested_bytes":989,"raw_alloc_ops":13000,"raw_requested_bytes":989000},
+    {"name":"derived_flatten_capture","direction":"to_string","alloc_ops":12,"requested_bytes":475,"raw_alloc_ops":12000,"raw_requested_bytes":475000},
+    {"name":"derived_sparse","direction":"from_str","alloc_ops":2,"requested_bytes":376,"raw_alloc_ops":2000,"raw_requested_bytes":376000},
+    {"name":"derived_sparse","direction":"to_string","alloc_ops":3,"requested_bytes":120,"raw_alloc_ops":3000,"raw_requested_bytes":120000},
+    {"name":"generated_plain","direction":"from_str","alloc_ops":6,"requested_bytes":400,"raw_alloc_ops":6000,"raw_requested_bytes":400000,"label":"new"},
+    {"name":"generated_plain","direction":"to_string","alloc_ops":7,"requested_bytes":248,"raw_alloc_ops":7000,"raw_requested_bytes":248000,"label":"new"},
+    {"name":"generated_sparse","direction":"from_str","alloc_ops":2,"requested_bytes":376,"raw_alloc_ops":2000,"raw_requested_bytes":376000,"label":"new"},
+    {"name":"generated_sparse","direction":"to_string","alloc_ops":3,"requested_bytes":120,"raw_alloc_ops":3000,"raw_requested_bytes":120000,"label":"new"},
+    {"name":"generated_job","direction":"from_str","alloc_ops":3,"requested_bytes":318,"raw_alloc_ops":3000,"raw_requested_bytes":318000,"label":"new"},
+    {"name":"generated_job","direction":"to_string","alloc_ops":5,"requested_bytes":240,"raw_alloc_ops":5000,"raw_requested_bytes":240000,"label":"new"},
+    {"name":"generated_job_future","direction":"from_str","alloc_ops":8,"requested_bytes":1687,"raw_alloc_ops":8000,"raw_requested_bytes":1687000,"label":"new"},
+    {"name":"generated_job_future","direction":"to_string","alloc_ops":7,"requested_bytes":376,"raw_alloc_ops":7000,"raw_requested_bytes":376000,"label":"new"}
+  ]
+}

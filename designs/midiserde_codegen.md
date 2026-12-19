@@ -1,5 +1,7 @@
 # midiserde_codegen: generate once, ship the Rust
 
+**Proposed amendment:** [Make `midiserde::codegen` the recommended entry point](midiserde_codegen_facade.md) revises the quick start, feature policy, tests and release order below.
+
 **Decision proposed for the first standalone release.** Give Rust code generators a library that writes `miniserde::Serialize` and `miniserde::Deserialize` implementations for types they already generate. Make the implementation behind Midiserde's derives callable from ordinary Rust. The deliverable is a Rust library, two working examples and a tested contract for the generated source. It is not a new parser or a generator for one particular schema format.
 
 **Scope and precedence.** This is the implementation spec for `midiserde_codegen` 0.1. It supersedes conflicting sketches in the [bindings report](reports/Midiserde%20for%20generated%20JSON%20bindings.md) and [host research](research_notes/Midiserde%20for%20generated%20JSON%20bindings/derive_codegen.md). One target: **Midiserde**. No profile selector, separate protocol path setting, `.nullable()`, `Duplicates`, `Tag`, detached field builders or exact core pin. Derive compatibility is a lowering rule, not another runtime. The public builder and protocol facade are proposed; the [hand-written reference](codegen-reference/reference.rs) runs today.

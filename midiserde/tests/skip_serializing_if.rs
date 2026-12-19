@@ -191,3 +191,57 @@ fn skipped_field_keeps_the_next_one_with_flatten() {
     let back: SkipWithFlatten = json::from_str(&j).unwrap();
     assert_eq!(back, v);
 }
+
+fn zero(amount: &u64) -> bool {
+    *amount == 0
+}
+
+mod codec {
+    use midiserde::protocol::ser::Fragment;
+
+    pub fn begin(out: &mut Option<u64>) -> &mut dyn midiserde::protocol::de::Visitor {
+        midiserde::Deserialize::begin(out)
+    }
+
+    pub fn serialize(amount: &u64) -> Fragment<'_> {
+        Fragment::U64(*amount)
+    }
+}
+
+#[derive(Debug, PartialEq, Deserialize, Serialize)]
+struct SkipWithAdapter {
+    #[mini(with = "codec", skip_serializing_if = "zero")]
+    amount: u64,
+    tail: u64,
+}
+
+#[derive(Debug, PartialEq, Deserialize, Serialize)]
+struct SkipWithAdapterAndFlatten {
+    #[mini(with = "codec", skip_serializing_if = "zero")]
+    amount: u64,
+    #[mini(flatten)]
+    extra: std::collections::BTreeMap<String, u32>,
+}
+
+#[test]
+fn adapter_still_honors_skip_serializing_if() {
+    let skipped = SkipWithAdapter {
+        amount: 0,
+        tail: 42,
+    };
+    assert_eq!(json::to_string(&skipped), r#"{"tail":42}"#);
+    let kept = SkipWithAdapter {
+        amount: 7,
+        tail: 42,
+    };
+    assert_eq!(json::to_string(&kept), r#"{"amount":7,"tail":42}"#);
+}
+
+#[test]
+fn adapter_skip_still_works_with_flatten() {
+    let skipped = SkipWithAdapterAndFlatten {
+        amount: 0,
+        extra: [("z".to_owned(), 9)].into_iter().collect(),
+    };
+    assert_eq!(json::to_string(&skipped), r#"{"z":9}"#);
+}

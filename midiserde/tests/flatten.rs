@@ -279,6 +279,28 @@ fn flatten_map_repeated_key_keeps_last_value() {
     assert_eq!(v.extra, [("a".to_owned(), 3)].into_iter().collect());
 }
 
+#[derive(Debug, Deserialize, Serialize)]
+struct MapBeforeStruct {
+    #[mini(flatten)]
+    extras: std::collections::BTreeMap<String, miniserde::json::Value>,
+    #[mini(flatten)]
+    inner: InnerId,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+struct InnerId {
+    id: u64,
+}
+
+#[test]
+fn flattened_map_does_not_steal_a_later_struct_field() {
+    let value: MapBeforeStruct = json::from_str(r#"{"id":1,"other":2}"#).unwrap();
+    assert_eq!(value.inner.id, 1);
+    assert_eq!(value.extras.len(), 1);
+    assert!(value.extras.contains_key("other"));
+    assert_eq!(json::to_string(&value), r#"{"other":2,"id":1}"#);
+}
+
 #[test]
 fn flatten_map_rejects_wrong_value_type() {
     assert!(json::from_str::<TypedExtra>(r#"{"id":1,"a":"x"}"#).is_err());
