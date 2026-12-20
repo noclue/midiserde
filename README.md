@@ -140,6 +140,48 @@ let value = to_value(&dog);
 
 Useful for extra-field capture, polymorphic buffers, and conditional deserialization.
 
+### `transcode`
+
+`transcode` converts a borrowed `Serialize` source into an owned `Deserialize` target by feeding serialization events directly to the target visitor. It does not build JSON text or a `Value` tree. The caller selects the target:
+
+```rust
+use midiserde::{json, protocol, transcode, Deserialize, Serialize};
+
+#[derive(Deserialize, Serialize)]
+struct Base {
+    kind: String,
+    #[mini(flatten)]
+    extra: std::collections::BTreeMap<String, json::Value>,
+}
+
+#[derive(Deserialize, Serialize)]
+struct InvalidClient {
+    kind: String,
+    challenge: String,
+}
+
+fn details(error: &Base) -> protocol::Result<InvalidClient> {
+    if error.kind != "invalid_client" {
+        return Err(protocol::Error);
+    }
+    transcode(error)
+}
+```
+
+This is structural conversion, not a cast. Success means only that the target accepted the emitted events, so check a discriminator first.
+
+More than 128 nested containers is an error, including inside captured or ignored extras, so a value that `json::from_str` accepted can still fail here. The limit is 128 today. A later release may raise it. Callers must not rely on deeper data being rejected.
+
+`to_value` and `from_value` are not a fallback for deep data: they recurse without a check and can overflow the stack.
+
+`protocol::Error` carries no detail, so a caller cannot tell a depth rejection from a missing field or a type mismatch.
+
+Keys are forwarded in source order. Duplicates are neither collapsed nor merged. A derived source emits both keys when its flattened map repeats a declared field. A generated source omits captured keys that match a declared field. A derived target keeps the last value. A generated target rejects a repeated declared key through `transcode` and text, but accepts the tree's collapsed value. Derived → generated can therefore fail here and succeed through the tree.
+
+Numbers follow protocol events. miniserde's JSON text writer emits `null` for non-finite floats, so `NaN` into `Option<f64>` gives `Some(NaN)` here and `None` through text. Finite floats arrive bit for bit, while miniserde 0.1.46's text round trip can change them: `1.4000000000000001` reads back as `1.4`.
+
+A release measurement on `aarch64-apple-darwin` with rustc 1.100.1, converting a prebuilt source into the same target, found `transcode` faster than both `json::to_string` → `json::from_str` and `to_value` → `from_value` on a flat DTO, a base error with nested extras converted to a typed child, a 1,000-entry `BTreeMap<String, String>`, and a `Vec` of 1,000 objects. Direct conversion also used no more allocation operations, requested bytes, or peak live bytes than either other path. The string map gained least over text, about 1.2×, because most of that work is copying keys and values. The base-to-child case was about 1.4× over text.
+
 ### Built-in `with` modules
 
 Ready-made adapters for common types. Enable via features:

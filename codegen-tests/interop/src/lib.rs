@@ -183,6 +183,62 @@ fn user_adapter_and_base64() {
 }
 
 #[test]
+fn transcode_job_to_paused_and_back() {
+    let job = friday();
+    assert!(matches!(job.state, State::Other(ref state) if state == "paused"));
+    let paused: PausedJob = midiserde::transcode(&job).unwrap();
+    assert_eq!(paused.id, 42);
+    assert_eq!(paused.state, "paused");
+    assert_eq!(paused.retry.after_seconds, 30);
+    assert_eq!(job.id, 42);
+
+    let back: Job = midiserde::transcode(&paused).unwrap();
+    assert_eq!(back.id, 42);
+    let retry: Retry = from_value(&back.extra["retry"]).unwrap();
+    assert_eq!(retry.after_seconds, 30);
+}
+
+#[test]
+fn transcode_rejects_missing_and_wrong_retry() {
+    let mut job = friday();
+    job.extra.remove("retry");
+    assert!(midiserde::transcode::<PausedJob>(&job).is_err());
+
+    let bad = r#"{"jobId":42,"state":"paused","retry":{"afterSeconds":"bad"}}"#;
+    let job = json::from_str::<Job>(bad).unwrap();
+    assert!(midiserde::transcode::<PausedJob>(&job).is_err());
+}
+
+#[cfg(test)]
+#[derive(Serialize)]
+struct FlattenRepeatJobId {
+    #[mini(rename = "jobId")]
+    id: u64,
+    state: String,
+    #[mini(flatten)]
+    extra: std::collections::BTreeMap<String, json::Value>,
+}
+
+#[test]
+fn flattened_duplicate_job_id_fails_direct_and_text_but_tree_succeeds() {
+    let mut extra = std::collections::BTreeMap::new();
+    extra.insert("jobId".into(), json::from_str("7").unwrap());
+    extra.insert(
+        "retry".into(),
+        json::from_str(r#"{"afterSeconds":30}"#).unwrap(),
+    );
+    let source = FlattenRepeatJobId {
+        id: 42,
+        state: "paused".into(),
+        extra,
+    };
+    assert!(midiserde::transcode::<Job>(&source).is_err());
+    assert!(json::from_str::<Job>(&json::to_string(&source)).is_err());
+    let tree: Job = from_value(&to_value(&source)).unwrap();
+    assert_eq!(tree.id, 7);
+}
+
+#[test]
 fn blocking_and_async_match_to_string() {
     let job = friday();
     let text = json::to_string(&job);

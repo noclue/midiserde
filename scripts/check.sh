@@ -3,6 +3,11 @@ set -eu
 cd "$(dirname "$0")/.."
 
 cargo test --workspace --all-features
+cargo test -p midiserde --no-default-features --lib --test transcode_stack
+cargo test -p midiserde --no-default-features --release --test transcode_stack
+cargo bench -p midiserde --bench transcode --no-run
+cargo test --manifest-path codegen-tests/offline/app-next/Cargo.toml
+cargo test --manifest-path codegen-tests/interop/Cargo.toml
 cargo check -p midiserde --no-default-features --features blocking
 cargo check -p midiserde --no-default-features --features ureq
 cargo check -p midiserde --no-default-features --features tiny_http

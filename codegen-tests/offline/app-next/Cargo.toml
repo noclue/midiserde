@@ -10,3 +10,6 @@ description = "The application against Friday's regenerated SDK."
 [dependencies]
 job-sdk-next = { path = "../sdk-next" }
 midiserde = { path = "../../../midiserde", version = "0.1.4", default-features = false }
+
+[dev-dependencies]
+job-sdk = { path = "../sdk" }

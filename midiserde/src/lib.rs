@@ -68,7 +68,9 @@ pub mod __private {
     }
 }
 
+mod transcode;
 mod value;
+pub use transcode::transcode;
 pub use value::{from_value, replay_value_to_visitor, to_value};
 
 #[cfg(feature = "macros")]

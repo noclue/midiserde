@@ -89,6 +89,10 @@ rustdoc-args = ["--cfg", "docsrs"]
 name = "codegen_facade"
 required-features = ["codegen"]
 
+[[test]]
+name = "transcode_sdk"
+required-features = ["macros", "base64"]
+
 [[example]]
 name = "stream_throughput"
 required-features = ["stream"]
@@ -100,3 +104,8 @@ harness = false
 [[bench]]
 name = "flatten_vs_serde"
 harness = false
+
+[[bench]]
+name = "transcode"
+harness = false
+required-features = ["macros"]

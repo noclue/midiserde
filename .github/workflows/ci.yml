@@ -104,6 +104,11 @@ jobs:
           cargo check -p midiserde --no-default-features --features codegen
       - name: wasm32
         run: cargo check -p midiserde --target wasm32-unknown-unknown --no-default-features --features full
+      - name: Transcode without default features
+        run: |
+          cargo test -p midiserde --no-default-features --lib --test transcode_stack
+          cargo test -p midiserde --no-default-features --release --test transcode_stack
+          cargo bench -p midiserde --bench transcode --no-run
 
   # The minimum Rust versions in the README feature table. Library only: the
   # dev-dependencies need newer versions.

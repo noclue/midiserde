@@ -14,6 +14,9 @@ pub fn linked() -> midiserde::protocol::Result<()> {
     let row: Row = midiserde::json::from_str(&raw)?;
     assert_eq!(row.note, None);
     assert_eq!(midiserde::json::to_string(&row), raw);
+    let copied: Row = midiserde::transcode(&row)?;
+    assert_eq!(copied.id, 7);
+    assert_eq!(copied.note, None);
     Ok(())
 }
 

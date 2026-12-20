@@ -4,6 +4,7 @@
 
 ### Improvements
 
+- **`transcode`**: convert a borrowed `Serialize` source into an owned `Deserialize` target without building JSON text or a `Value` tree. More than 128 nested containers is an error. `protocol::Error` does not say whether conversion failed because of depth, a missing field, or a type mismatch. Check a discriminator before converting. `to_value` and `from_value` are not a fallback for deep data.
 - **`midiserde::protocol`**: public re-exports of the miniserde visitor modules, `make_place`, `Error`, and `Result`. Generated code and the derive macros use this path. Derives can still name a local `midiserde` crate, including `extern crate self as midiserde`.
 - **`midiserde::codegen`**: optional re-export of the builder. Enable the `codegen` feature in a build script or offline generator. Runtime crates leave it off.
 - **`midiserde_codegen` 0.1.4**: a builder for build scripts and offline generators. It returns formatted `Serialize` and `Deserialize` impls for types the caller already declares. Unknown object keys can be ignored, rejected, or captured. String enums can keep an open fallback. Optional fields choose null and omission explicitly.
