@@ -212,34 +212,34 @@ Direct was 1.3-3.9x faster than text and 1.5-3.3x faster than the tree. The reco
 
 ### Recorded results
 
-Release run on `aarch64-apple-darwin`, rustc 1.100.1 (20ddd0171 2026-11-25). Criterion 0.8, 100 samples. Times below are the midpoint of the 95% confidence interval. Direct conversion was faster than both other paths on every fixture, and used no more allocation operations, requested bytes, or peak live bytes.
+Release run of commit `baa65e1` on an otherwise idle Apple M5 (`aarch64-apple-darwin`) on AC power, rustc 1.100.1 (20ddd0171 2026-11-25). Criterion 0.8, default settings, 100 samples; the second of two consecutive runs, which had the tighter intervals. Times below are Criterion's point estimates, with their 95% confidence intervals. Direct conversion was faster than both other paths on every fixture, and used no more allocation operations, requested bytes, or peak live bytes.
 
 Fixture sizes are `json::to_string` of the prebuilt source: flat DTO 35 bytes, base error 528 bytes with 11 captured extras, 1,000-entry string map 16,001 bytes, 1,000-object array 35,281 bytes. The base error keeps eight nested extras besides `hint` and `nested`.
 
 | Fixture | Path | Time | 95% CI | Allocations | Requested bytes | Peak bytes |
 |---|---|---:|---|---:|---:|---:|
-| Flat DTO | text | 247.13 ns | 241.17–252.82 ns | 9 | 451 | 283 |
-| | tree | 208.43 ns | 198.65–217.83 ns | 8 | 719 | 703 |
-| | **direct** | **57.582 ns** | **56.952–58.484 ns** | **3** | **75** | **75** |
-| Base → child | text | 5.3080 µs | 5.2551–5.3742 µs | 166 | 20,377 | 14,830 |
-| | tree | 6.0892 µs | 6.0734–6.1052 µs | 249 | 34,541 | 28,989 |
-| | **direct** | **3.7898 µs** | **3.7763–3.8070 µs** | **156** | **18,081** | **13,750** |
-| | member | 17.131 ns | 16.910–17.433 ns | 1 | 3 | 3 |
-| String map | text | 150.79 µs | 146.84–155.73 µs | 3,183 | 141,320 | 119,776 |
-| | tree | 197.09 µs | 195.36–199.12 µs | 4,336 | 221,152 | 221,080 |
-| | **direct** | **111.48 µs** | **110.99–112.06 µs** | **3,169** | **108,304** | **103,304** |
-| Object array | text | 119.66 µs | 118.75–120.60 µs | 3,027 | 289,058 | 129,150 |
-| | tree | 190.05 µs | 188.45–191.69 µs | 9,020 | 995,036 | 740,112 |
-| | **direct** | **62.193 µs** | **61.561–62.948 µs** | **3,011** | **157,738** | **63,470** |
+| Flat DTO | text | 176.66 ns | 176.48–176.86 ns | 9 | 451 | 283 |
+| | tree | 134.40 ns | 133.95–134.94 ns | 8 | 719 | 703 |
+| | **direct** | **44.144 ns** | **44.071–44.215 ns** | **3** | **75** | **75** |
+| Base → child | text | 4.5783 µs | 4.5760–4.5805 µs | 166 | 20,377 | 14,830 |
+| | tree | 5.2879 µs | 5.2786–5.3040 µs | 249 | 34,541 | 28,989 |
+| | **direct** | **3.2625 µs** | **3.2603–3.2646 µs** | **156** | **18,081** | **13,750** |
+| | member | 12.010 ns | 11.995–12.027 ns | 1 | 3 | 3 |
+| String map | text | 112.95 µs | 112.70–113.23 µs | 3,183 | 141,320 | 119,776 |
+| | tree | 167.22 µs | 167.01–167.44 µs | 4,336 | 221,152 | 221,080 |
+| | **direct** | **92.036 µs** | **91.859–92.228 µs** | **3,169** | **108,304** | **103,304** |
+| Object array | text | 102.86 µs | 102.75–103.01 µs | 3,027 | 289,058 | 129,150 |
+| | tree | 155.15 µs | 155.03–155.27 µs | 9,020 | 995,036 | 740,112 |
+| | **direct** | **47.254 µs** | **47.196–47.312 µs** | **3,011** | **157,738** | **63,470** |
 
-Criterion times each path in a separate window, so background load can distort a ratio between paths. In one repeat run on a busy machine, the string map's direct path even measured slower than text. The published ratios therefore come from a paired run: text, direct and tree batches back to back, 1,000 rounds in alternating order, with a ratio taken within each round. The table shows the range of medians over three such runs. Direct won at least 99.5% of rounds against either path on every fixture. The paired program was a throwaway and is not in the repository.
+Criterion times each path in a separate window, so background load can distort a ratio between paths. During earlier runs on a busy machine, the string map's direct path once measured slower than text. A paired run checks the ratios: text, direct and tree batches back to back, 1,000 rounds in alternating order, with a ratio taken within each round. The paired columns show the range of medians over three such runs on the same idle machine. Direct won at least 98.9% of rounds against either path on every fixture. The paired program was a throwaway and is not in the repository.
 
-| Fixture | vs text | vs tree |
-|---|---:|---:|
-| Flat DTO | 4.08–4.26× | 3.07–3.14× |
-| Base → child | 1.37–1.40× | 1.62× |
-| String map | 1.15–1.21× | 1.77–1.80× |
-| Object array | 2.16–2.18× | 3.22–3.27× |
+| Fixture | vs text, Criterion | vs text, paired | vs tree, Criterion | vs tree, paired |
+|---|---:|---:|---:|---:|
+| Flat DTO | 4.00× | 3.90–4.24× | 3.04× | 2.92–3.11× |
+| Base → child | 1.40× | 1.35–1.41× | 1.62× | 1.57–1.63× |
+| String map | 1.23× | 1.15–1.21× | 1.82× | 1.74–1.80× |
+| Object array | 2.18× | 1.98–2.19× | 3.28× | 3.06–3.28× |
 
 Publish rounded figures: the string map gained least over text, about 1.2×, and base → child gained about 1.4×.
 
