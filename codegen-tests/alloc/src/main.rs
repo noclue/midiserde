@@ -477,7 +477,7 @@ fn record_transcode_cases(cases: &mut Vec<String>) -> Vec<(String, Sample, Sampl
         black_box(midiserde::json::from_str::<FlatDto>(&raw).unwrap())
     });
     let tree = stable_peak("transcode_flat", "tree", || {
-        let value = to_value(black_box(&flat));
+        let value = to_value(black_box(&flat)).unwrap();
         black_box(from_value::<FlatDto>(&value).unwrap())
     });
     let direct = stable_peak("transcode_flat", "direct", || {
@@ -497,7 +497,7 @@ fn record_transcode_cases(cases: &mut Vec<String>) -> Vec<(String, Sample, Sampl
         black_box(midiserde::json::from_str::<ChildError>(&raw).unwrap())
     });
     let tree = stable_peak("transcode_base_child", "tree", || {
-        let value = to_value(black_box(&base));
+        let value = to_value(black_box(&base)).unwrap();
         black_box(from_value::<ChildError>(&value).unwrap())
     });
     let direct = stable_peak("transcode_base_child", "direct", || {
@@ -520,7 +520,7 @@ fn record_transcode_cases(cases: &mut Vec<String>) -> Vec<(String, Sample, Sampl
         black_box(midiserde::json::from_str::<BTreeMap<String, String>>(&raw).unwrap())
     });
     let tree = stable_peak("transcode_string_map", "tree", || {
-        let value = to_value(black_box(&map));
+        let value = to_value(black_box(&map)).unwrap();
         black_box(from_value::<BTreeMap<String, String>>(&value).unwrap())
     });
     let direct = stable_peak("transcode_string_map", "direct", || {
@@ -543,7 +543,7 @@ fn record_transcode_cases(cases: &mut Vec<String>) -> Vec<(String, Sample, Sampl
         black_box(midiserde::json::from_str::<Vec<Row>>(&raw).unwrap())
     });
     let tree = stable_peak("transcode_object_array", "tree", || {
-        let value = to_value(black_box(&rows));
+        let value = to_value(black_box(&rows)).unwrap();
         black_box(from_value::<Vec<Row>>(&value).unwrap())
     });
     let direct = stable_peak("transcode_object_array", "direct", || {

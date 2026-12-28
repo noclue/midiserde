@@ -46,6 +46,8 @@ let j = json::to_string(&config);
 let parsed: Config = json::from_str(&j)?;
 ```
 
+Derives name the crate `midiserde`. If you rename the dependency, for example `mini = { package = "midiserde", .. }`, add `extern crate mini as midiserde;` at the crate root.
+
 ## Customization options
 
 All attributes use the `#[mini(...)]` namespace. See `midiserde_examples` for full examples of each.
@@ -105,7 +107,7 @@ let value: miniserde::json::Value =
 let dog: Dog = from_value(&value)?;
 
 // Serialize to Value for inspection or further processing
-let value = to_value(&dog);
+let value = to_value(&dog)?;
 ```
 
 Useful for extra-field capture, polymorphic buffers, and conditional deserialization.
@@ -142,7 +144,7 @@ This is structural conversion, not a cast. Success means only that the target ac
 
 More than 128 nested containers is an error, including inside captured or ignored extras, so a value that `json::from_str` accepted can still fail here. The limit is 128 today. A later release may raise it. Callers must not rely on deeper data being rejected.
 
-`from_value` has the same limit. `to_value` cannot return an error, so it accepts 1024 nested containers and panics above that. For data of unknown depth, use `transcode::<Value>`.
+`from_value` and `to_value` have the same limit.
 
 `protocol::Error` carries no detail, so a caller cannot tell a depth rejection from a missing field or a type mismatch.
 

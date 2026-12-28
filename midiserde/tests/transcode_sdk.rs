@@ -97,7 +97,7 @@ fn nested_future_data_and_round_trip() {
     let back: BaseError = transcode(&child).unwrap();
     assert_eq!(back.kind, child.kind);
     assert_eq!(
-        json::to_string(&to_value(&back.extra["challenge"])),
+        json::to_string(&to_value(&back.extra["challenge"]).unwrap()),
         json::to_string(&json::Value::String("abc".into()))
     );
     assert_eq!(future_items(&back.extra), expected_future);
@@ -113,7 +113,7 @@ fn nested_future_data_and_round_trip() {
 fn typed_output_matches_tree_and_text() {
     let base: BaseError = json::from_str(KNOWN).unwrap();
     let direct = convert_known(&base).unwrap();
-    let tree: InvalidClient = from_value(&to_value(&base)).unwrap();
+    let tree: InvalidClient = from_value(&to_value(&base).unwrap()).unwrap();
     let text: InvalidClient = json::from_str(&json::to_string(&base)).unwrap();
     assert_same_child(&direct, &tree);
     assert_same_child(&direct, &text);

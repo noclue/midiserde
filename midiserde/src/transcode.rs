@@ -35,8 +35,8 @@ pub(crate) const MAX_DEPTH: usize = 128;
 /// would be a breaking change. Callers must not rely on deeper data being
 /// rejected.
 ///
-/// [`from_value`](crate::from_value) has the same limit.
-/// [`to_value`](crate::to_value) panics above 1024.
+/// [`from_value`](crate::from_value) and [`to_value`](crate::to_value) have the
+/// same limit.
 ///
 /// Success does not prove the type, so check the tag first.
 /// [`protocol::Error`](Error) carries no detail, so a caller cannot tell a
@@ -654,7 +654,8 @@ mod tests {
             );
             let source = FlattenRepeat { id: 1, extra };
             let direct: FlattenRepeat = transcode(&source).unwrap();
-            let tree: FlattenRepeat = crate::from_value(&crate::to_value(&source)).unwrap();
+            let tree: FlattenRepeat =
+                crate::from_value(&crate::to_value(&source).unwrap()).unwrap();
             let text: FlattenRepeat =
                 crate::json::from_str(&crate::json::to_string(&source)).unwrap();
             assert_eq!(direct.id, 99);
@@ -1713,8 +1714,7 @@ mod tests {
                     gen_value(u, depth)?
                 };
                 let direct: json::Value = transcode(&value).unwrap();
-                let tree: json::Value = from_value(&to_value(&value)).unwrap();
-                assert_eq!(value_text(&direct), value_text(&tree));
+                assert_eq!(value_text(&direct), value_text(&value));
                 Ok(())
             });
         }
@@ -1743,7 +1743,7 @@ mod tests {
         where
             T: Deserialize,
         {
-            let tree = from_value(&to_value(source)).unwrap();
+            let tree = from_value(&to_value(source).unwrap()).unwrap();
             let text = json::from_str(&json::to_string(source)).unwrap();
             (tree, text)
         }
@@ -1790,7 +1790,7 @@ mod tests {
         fn counterexample_duplicates_and_key_order() {
             let log: KeyLog = transcode(&DuplicateKeys).unwrap();
             assert_eq!(log.keys, ["z", "a", "z"]);
-            let tree = to_value(&DuplicateKeys);
+            let tree = to_value(&DuplicateKeys).unwrap();
             assert_eq!(json::to_string(&tree), r#"{"a":2,"z":3}"#);
         }
 

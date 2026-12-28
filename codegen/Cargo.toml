@@ -11,6 +11,8 @@ repository.workspace = true
 documentation = "https://docs.rs/midiserde_codegen"
 keywords = ["json", "codegen", "miniserde", "build"]
 categories = ["development-tools::build-utils", "encoding"]
+# These tests need files from the rest of the repository.
+exclude = ["tests/"]
 
 [dependencies]
 midi-codegen-core.workspace = true

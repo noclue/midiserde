@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.4
+## 0.2.0
 
 ### Improvements
 
@@ -8,16 +8,18 @@
 - **`midiserde::protocol`**: public re-exports of the miniserde visitor modules, `make_place`, `Error`, and `Result`. Generated code and the derive macros use this path. Derives can still name a local `midiserde` crate, including `extern crate self as midiserde`.
 - **Derives need only `midiserde`.** A crate that uses the derive macros no longer has to list `miniserde` as a direct dependency.
 - **`midiserde::codegen`**: optional re-export of the builder. Enable the `codegen` feature in a build script or offline generator. Runtime crates leave it off.
-- **`midiserde_codegen` 0.1.4**: a builder for build scripts and offline generators. It returns formatted `Serialize` and `Deserialize` impls for types the caller already declares. Unknown object keys can be ignored, rejected, or captured. String enums can keep an open fallback. Optional fields choose null and omission explicitly.
-- **`midi-codegen-core` 0.1.4**: the shared plan, naming, and enum emitter behind the derive macros and `midiserde_codegen`. Struct emission still has separate derive and builder lowerings. It is a normal library and does not depend on the runtime.
+- **`midiserde_codegen` 0.2.0**: a builder for build scripts and offline generators. It returns formatted `Serialize` and `Deserialize` impls for types the caller already declares. Unknown object keys can be ignored, rejected, or captured. String enums can keep an open fallback. Optional fields choose null and omission explicitly.
+- **`midi-codegen-core` 0.2.0**: the shared plan, naming, and enum emitter behind the derive macros and `midiserde_codegen`. Struct emission still has separate derive and builder lowerings. It is a normal library and does not depend on the runtime.
 
-The four published crates share version 0.1.4. The runtime and `midi-internal` stay pinned to the same version. Generated headers name midiserde 0.1.4 as the minimum runtime. The host crates build on Rust 1.71. Generated source follows the runtime's existing feature floors.
+The four published crates share version 0.2.0. The runtime and `midi-internal` stay pinned to the same version. Generated headers name midiserde 0.2.0 as the minimum runtime. The host crates build on Rust 1.71. Generated source follows the runtime's existing feature floors.
 
 The lowest accepted dependency versions are now miniserde 0.1.44, chrono 0.4.35 and time 0.3.37. miniserde 0.1.44 changed how `json::to_string` writes some floats (`1e+20`, earlier `1e20`), and streamed output matches that form.
 
 ### Breaking changes
 
-- **Depth limits on `from_value` and `to_value`.** `from_value` and `replay_value_to_visitor` return an error above 128 nested containers. `to_value` panics above 1024. Both used to recurse without a check, so deep data could overflow the stack and abort the process. For data of unknown depth, use `transcode::<Value>` instead of `to_value`.
+- **`to_value` returns `Result<Value>`** instead of `Value`. Add `?` or `.unwrap()` to each call. It also stores non-negative signed integers as `Number::U64`, as parsing JSON text does, where it used to store `Number::I64`.
+- **Depth limits on `from_value` and `to_value`.** Both, and `replay_value_to_visitor`, return an error above 128 nested containers, like `transcode`. They used to recurse without a check, so deep data could overflow the stack and abort the process.
+- **Enum derives use `midiserde::` paths.** They used to name `miniserde`, so an enum derive also worked in a crate that renames the `midiserde` dependency and lists `miniserde`. Struct derives never did. With `mini = { package = "midiserde", .. }`, add `extern crate mini as midiserde;` at the crate root. Struct derives then work too.
 
 ### Fixes
 

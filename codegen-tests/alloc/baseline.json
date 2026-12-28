@@ -24,17 +24,17 @@
     {"name":"generated_job_future","direction":"from_str","alloc_ops":8,"requested_bytes":1687,"raw_alloc_ops":8000,"raw_requested_bytes":1687000,"label":"new"},
     {"name":"generated_job_future","direction":"to_string","alloc_ops":7,"requested_bytes":376,"raw_alloc_ops":7000,"raw_requested_bytes":376000,"label":"new"},
     {"name":"transcode_flat","direction":"text","alloc_ops":9,"requested_bytes":451,"peak_bytes":283,"raw_alloc_ops":9,"raw_requested_bytes":451,"raw_peak_bytes":283,"label":"new"},
-    {"name":"transcode_flat","direction":"tree","alloc_ops":8,"requested_bytes":719,"peak_bytes":703,"raw_alloc_ops":8,"raw_requested_bytes":719,"raw_peak_bytes":703,"label":"new"},
+    {"name":"transcode_flat","direction":"tree","alloc_ops":10,"requested_bytes":879,"peak_bytes":775,"raw_alloc_ops":10,"raw_requested_bytes":879,"raw_peak_bytes":775,"label":"new"},
     {"name":"transcode_flat","direction":"direct","alloc_ops":3,"requested_bytes":75,"peak_bytes":75,"raw_alloc_ops":3,"raw_requested_bytes":75,"raw_peak_bytes":75,"label":"new"},
     {"name":"transcode_base_child","direction":"text","alloc_ops":166,"requested_bytes":20377,"peak_bytes":14830,"raw_alloc_ops":166,"raw_requested_bytes":20377,"raw_peak_bytes":14830,"label":"new"},
-    {"name":"transcode_base_child","direction":"tree","alloc_ops":249,"requested_bytes":34541,"peak_bytes":28989,"raw_alloc_ops":249,"raw_requested_bytes":34541,"raw_peak_bytes":28989,"label":"new"},
+    {"name":"transcode_base_child","direction":"tree","alloc_ops":318,"requested_bytes":38496,"peak_bytes":29061,"raw_alloc_ops":318,"raw_requested_bytes":38496,"raw_peak_bytes":29061,"label":"new"},
     {"name":"transcode_base_child","direction":"direct","alloc_ops":156,"requested_bytes":18081,"peak_bytes":13750,"raw_alloc_ops":156,"raw_requested_bytes":18081,"raw_peak_bytes":13750,"label":"new"},
     {"name":"transcode_base_child","direction":"member","alloc_ops":1,"requested_bytes":3,"peak_bytes":3,"raw_alloc_ops":1,"raw_requested_bytes":3,"raw_peak_bytes":3,"label":"new"},
     {"name":"transcode_string_map","direction":"text","alloc_ops":3183,"requested_bytes":141320,"peak_bytes":119776,"raw_alloc_ops":3183,"raw_requested_bytes":141320,"raw_peak_bytes":119776,"label":"new"},
-    {"name":"transcode_string_map","direction":"tree","alloc_ops":4336,"requested_bytes":221152,"peak_bytes":221080,"raw_alloc_ops":4336,"raw_requested_bytes":221152,"raw_peak_bytes":221080,"label":"new"},
+    {"name":"transcode_string_map","direction":"tree","alloc_ops":5338,"requested_bytes":226312,"peak_bytes":221152,"raw_alloc_ops":5338,"raw_requested_bytes":226312,"raw_peak_bytes":221152,"label":"new"},
     {"name":"transcode_string_map","direction":"direct","alloc_ops":3169,"requested_bytes":108304,"peak_bytes":103304,"raw_alloc_ops":3169,"raw_requested_bytes":108304,"raw_peak_bytes":103304,"label":"new"},
     {"name":"transcode_object_array","direction":"text","alloc_ops":3027,"requested_bytes":289058,"peak_bytes":129150,"raw_alloc_ops":3027,"raw_requested_bytes":289058,"raw_peak_bytes":129150,"label":"new"},
-    {"name":"transcode_object_array","direction":"tree","alloc_ops":9020,"requested_bytes":995036,"peak_bytes":740112,"raw_alloc_ops":9020,"raw_requested_bytes":995036,"raw_peak_bytes":740112,"label":"new"},
+    {"name":"transcode_object_array","direction":"tree","alloc_ops":11022,"requested_bytes":1155116,"peak_bytes":740128,"raw_alloc_ops":11022,"raw_requested_bytes":1155116,"raw_peak_bytes":740128,"label":"new"},
     {"name":"transcode_object_array","direction":"direct","alloc_ops":3011,"requested_bytes":157738,"peak_bytes":63470,"raw_alloc_ops":3011,"raw_requested_bytes":157738,"raw_peak_bytes":63470,"label":"new"}
   ]
 }

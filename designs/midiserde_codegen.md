@@ -54,7 +54,7 @@ Expected direct `json::to_string(&job)` after editing `note`:
 {"jobId":42,"state":"paused","note":"waiting","retry":{"afterSeconds":30}}
 ```
 
-**What if the application needs a more specific type for the whole response?** After matching the string `"paused"` in `State::Other`, try `let paused: PausedJob = midiserde::from_value(&midiserde::to_value(&job))?;`. This uses [existing value conversion](../midiserde_examples/examples/two_stage.rs), not a new cast API. It allocates a tree and replays the *serialized view* of `Job`. A required `retry` must still be present in that view. If distinguishing absent from explicit null matters, retain the original `Value` and replay that instead.
+**What if the application needs a more specific type for the whole response?** After matching the string `"paused"` in `State::Other`, try `let paused: PausedJob = midiserde::from_value(&midiserde::to_value(&job)?)?;`. This uses [existing value conversion](../midiserde_examples/examples/two_stage.rs), not a new cast API. It allocates a tree and replays the *serialized view* of `Job`. A required `retry` must still be present in that view. If distinguishing absent from explicit null matters, retain the original `Value` and replay that instead.
 
 Then change the generator's input to add the known variant `Paused` and a typed `retry` field. Regenerate, review the diff, and rerun Friday's fixture. Now the value is `State::Paused` and `retry` is no longer in `extra`. Include a Saturday payload with another new state to prove the fallback still works. Demonstrate a third edit that maps two fields to `jobId`: generation must fail before a broken SDK is written.
 
@@ -66,11 +66,11 @@ Everything in this section is **proposed API**, not available in the current `0.
 
 ### Start with the simplest possible build script
 
-The application owns `struct Row { id: u64, note: Option<String> }`. There are no derives on `Row`. The runtime version below assumes `0.1.4` is the first release with `protocol`; substitute the actual minimum before publishing. A plain `"0.1"` would also allow older versions missing that module.
+The application owns `struct Row { id: u64, note: Option<String> }`. There are no derives on `Row`. The runtime version below assumes `0.2.0` is the first release with `protocol`; substitute the actual minimum before publishing. A plain `"0.1"` would also allow older versions missing that module.
 
 ```toml
 [dependencies]
-midiserde = { version = "0.1.4", default-features = false }
+midiserde = { version = "0.2.0", default-features = false }
 
 [build-dependencies]
 midiserde_codegen = "0.1"

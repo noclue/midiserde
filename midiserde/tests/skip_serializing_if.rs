@@ -98,7 +98,7 @@ fn roundtrip_option_skip() {
         name: "roundtrip".into(),
         friend: Some("pal".into()),
     };
-    let value = to_value(&original);
+    let value = to_value(&original).unwrap();
     let restored: WithOptionSkip = from_value(&value).unwrap();
     assert_eq!(original, restored);
 }
@@ -109,7 +109,7 @@ fn roundtrip_option_skip_none() {
         name: "solo".into(),
         friend: None,
     };
-    let value = to_value(&original);
+    let value = to_value(&original).unwrap();
     let restored: WithOptionSkip = from_value(&value).unwrap();
     assert_eq!(original, restored);
 }
@@ -166,7 +166,7 @@ fn all_optional_fields_skipped_round_trips() {
     assert_eq!(j, r#"{"b":1,"e":3}"#);
     let back: SkipBeforeOthers = json::from_str(&j).unwrap();
     assert_eq!(back, v);
-    let back: SkipBeforeOthers = from_value(&to_value(&v)).unwrap();
+    let back: SkipBeforeOthers = from_value(&to_value(&v).unwrap()).unwrap();
     assert_eq!(back, v);
 }
 

@@ -40,10 +40,10 @@ Three ways to get `Serialize` and `Deserialize`:
 
 ```toml
 [dependencies]
-midiserde = { version = "0.1.4", default-features = false }
+midiserde = { version = "0.2.0", default-features = false }
 
 [build-dependencies]
-midiserde = { version = "0.1.4", default-features = false, features = ["codegen"] }
+midiserde = { version = "0.2.0", default-features = false, features = ["codegen"] }
 ```
 
 ```rust
@@ -52,6 +52,8 @@ use midiserde::codegen::{Field, Object};
 ```
 
 Use Cargo's feature resolver 2 or later so the build script's `codegen` feature stays off the runtime crate. That is the default for edition 2021 packages; a virtual workspace must set `resolver = "2"`.
+
+The `codegen` feature depends on exactly `prettyplease` 0.3.0, so Cargo cannot resolve it together with a crate that needs a newer 0.3 release. The [codegen README](codegen/README.md#formatter-version) explains why and what to do.
 
 Host tools that should not compile the runtime can depend on [`midiserde_codegen`](https://docs.rs/midiserde_codegen) directly.
 
@@ -76,6 +78,8 @@ let config = Config { name: "api".into(), port: 8080 };
 let j = json::to_string(&config);
 let parsed: Config = json::from_str(&j)?;
 ```
+
+Derives name the crate `midiserde`. If you rename the dependency, for example `mini = { package = "midiserde", .. }`, add `extern crate mini as midiserde;` at the crate root.
 
 ### Customization options
 
@@ -135,7 +139,7 @@ let value: miniserde::json::Value = json::from_str(r#"{"name": "Rex", "breed": "
 let dog: Dog = from_value(&value)?;
 
 // Serialize to Value for inspection or further processing
-let value = to_value(&dog);
+let value = to_value(&dog)?;
 ```
 
 Useful for extra-field capture, polymorphic buffers, and conditional deserialization.
@@ -172,7 +176,7 @@ This is structural conversion, not a cast. Success means only that the target ac
 
 More than 128 nested containers is an error, including inside captured or ignored extras, so a value that `json::from_str` accepted can still fail here. The limit is 128 today. A later release may raise it. Callers must not rely on deeper data being rejected.
 
-`from_value` has the same limit. `to_value` cannot return an error, so it accepts 1024 nested containers and panics above that. For data of unknown depth, use `transcode::<Value>`.
+`from_value` and `to_value` have the same limit.
 
 `protocol::Error` carries no detail, so a caller cannot tell a depth rejection from a missing field or a type mismatch.
 

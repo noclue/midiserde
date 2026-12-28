@@ -8,10 +8,10 @@ The build script below is the one in `codegen-tests/build-script`. The wire name
 
 ```toml
 [dependencies]
-midiserde = { version = "0.1.4", default-features = false }
+midiserde = { version = "0.2.0", default-features = false }
 
 [build-dependencies]
-midiserde = { version = "0.1.4", default-features = false, features = ["codegen"] }
+midiserde = { version = "0.2.0", default-features = false, features = ["codegen"] }
 ```
 
 ```rust
@@ -28,4 +28,4 @@ Use Cargo's feature resolver 2 or later so the build script's `codegen` feature 
 
 Unknown object keys can be ignored, rejected, or stored in one `BTreeMap<String, json::Value>`. A string enum is closed unless you name a fallback variant. `Other("queued")` writes `"queued"` and reads back as the known variant.
 
-The runtime these impls call is `midiserde` 0.1.4 or newer. That release adds `midiserde::protocol`, which is the same `Serialize` and `Deserialize` the derive macros use.
+The runtime these impls call is `midiserde` 0.2.0 or newer. That release adds `midiserde::protocol`, which is the same `Serialize` and `Deserialize` the derive macros use.

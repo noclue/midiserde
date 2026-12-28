@@ -17,7 +17,7 @@ dependencies = [
 
 [[package]]
 name = "midi-codegen-core"
-version = "0.1.4"
+version = "0.2.0"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -27,7 +27,7 @@ dependencies = [
 
 [[package]]
 name = "midiserde"
-version = "0.1.4"
+version = "0.2.0"
 dependencies = [
  "midiserde_codegen",
  "miniserde",
@@ -35,7 +35,7 @@ dependencies = [
 
 [[package]]
 name = "midiserde_codegen"
-version = "0.1.4"
+version = "0.2.0"
 dependencies = [
  "midi-codegen-core",
  "prettyplease",

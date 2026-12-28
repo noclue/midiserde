@@ -83,7 +83,7 @@ pub fn linked() -> Result<()> {
     assert_eq!(retry.after_seconds, 30);
     job.note = Some("waiting".into());
     assert_eq!(json::to_string(&job), WITH_NOTE);
-    let paused: PausedJob = from_value(&to_value(&job))?;
+    let paused: PausedJob = from_value(&to_value(&job)?)?;
     assert_eq!(paused.retry.after_seconds, 30);
     let _ = json::to_string(&Envelope {
         label: "n".into(),
@@ -128,7 +128,7 @@ fn replay_member_and_whole_object() {
     assert_eq!(json::to_string(&job), WITH_NOTE);
     let retry: Retry = from_value(&job.extra["retry"]).unwrap();
     assert_eq!(retry.after_seconds, 30);
-    let paused: PausedJob = from_value(&to_value(&job)).unwrap();
+    let paused: PausedJob = from_value(&to_value(&job).unwrap()).unwrap();
     assert_eq!(paused.id, 42);
     assert_eq!(paused.state, "paused");
     assert_eq!(paused.note.as_deref(), Some("waiting"));
@@ -140,11 +140,11 @@ fn bad_retry_and_missing_retry_fail() {
     let bad = r#"{"jobId":42,"state":"paused","retry":{"afterSeconds":"bad"}}"#;
     let job = json::from_str::<Job>(bad).unwrap();
     assert!(from_value::<Retry>(&job.extra["retry"]).is_err());
-    assert!(from_value::<PausedJob>(&to_value(&job)).is_err());
+    assert!(from_value::<PausedJob>(&to_value(&job).unwrap()).is_err());
 
     let mut job = friday();
     job.extra.remove("retry");
-    assert!(from_value::<PausedJob>(&to_value(&job)).is_err());
+    assert!(from_value::<PausedJob>(&to_value(&job).unwrap()).is_err());
 }
 
 #[test]
@@ -234,7 +234,7 @@ fn flattened_duplicate_job_id_fails_direct_and_text_but_tree_succeeds() {
     };
     assert!(midiserde::transcode::<Job>(&source).is_err());
     assert!(json::from_str::<Job>(&json::to_string(&source)).is_err());
-    let tree: Job = from_value(&to_value(&source)).unwrap();
+    let tree: Job = from_value(&to_value(&source).unwrap()).unwrap();
     assert_eq!(tree.id, 7);
 }
 

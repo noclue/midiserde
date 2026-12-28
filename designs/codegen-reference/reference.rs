@@ -243,7 +243,7 @@ fn friday_response_and_replay() -> Result<()> {
     job.note = Some("waiting".into());
     let expected = r#"{"jobId":42,"state":"paused","note":"waiting","retry":{"afterSeconds":30}}"#;
     assert_eq!(json::to_string(&job), expected);
-    let replay: Job = from_value(&to_value(&job))?;
+    let replay: Job = from_value(&to_value(&job)?)?;
     assert_eq!(json::to_string(&replay), expected);
     Ok(())
 }

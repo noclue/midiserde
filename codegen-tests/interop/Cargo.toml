@@ -9,6 +9,6 @@ description = "Application-owned types next to Monday's generated SDK."
 
 [dependencies]
 job-sdk = { path = "../offline/sdk" }
-midiserde = { path = "../../midiserde", version = "0.1.4", default-features = false, features = ["macros", "base64", "blocking", "stream"] }
+midiserde = { path = "../../midiserde", version = "0.2.0", default-features = false, features = ["macros", "base64", "blocking", "stream"] }
 http-body-util = "0.1"
 tokio = { version = "1", features = ["rt"] }

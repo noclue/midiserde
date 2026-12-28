@@ -36,7 +36,7 @@ fn main() -> miniserde::Result<()> {
     assert_eq!(dog.breed, "Golden Retriever");
 
     // Round-trip: T → Value → T (using to_value + from_value)
-    let value2 = to_value(&dog);
+    let value2 = to_value(&dog)?;
     let dog2: Dog = from_value(&value2)?;
     assert_eq!(dog.name, dog2.name);
     assert_eq!(dog.breed, dog2.breed);

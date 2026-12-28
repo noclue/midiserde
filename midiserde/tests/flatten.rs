@@ -39,7 +39,7 @@ fn flatten_capture_roundtrip() {
         .into_iter()
         .collect(),
     };
-    let value = to_value(&original);
+    let value = to_value(&original).unwrap();
     let restored: UserWithExtra = from_value(&value).unwrap();
     assert_eq!(original.id, restored.id);
     assert_eq!(original.username, restored.username);
@@ -119,7 +119,7 @@ fn flatten_combination_roundtrip() {
         .into_iter()
         .collect(),
     };
-    let value = to_value(&original);
+    let value = to_value(&original).unwrap();
     let restored: UsersWithExtra = from_value(&value).unwrap();
     assert_eq!(original.users, restored.users);
     assert_eq!(original.pagination.limit, restored.pagination.limit);
@@ -140,7 +140,7 @@ fn flatten_factor_out_roundtrip() {
             total: 25,
         },
     };
-    let value = to_value(&original);
+    let value = to_value(&original).unwrap();
     let restored: UsersPaginated = from_value(&value).unwrap();
     assert_eq!(original.users, restored.users);
     assert_eq!(original.pagination.limit, restored.pagination.limit);
@@ -193,7 +193,7 @@ fn flatten_multi_struct_roundtrip() {
             version: 7,
         },
     };
-    let value = to_value(&original);
+    let value = to_value(&original).unwrap();
     let restored: FullResponse = from_value(&value).unwrap();
     assert_eq!(original.id, restored.id);
     assert_eq!(original.pagination, restored.pagination);
@@ -247,7 +247,7 @@ fn flatten_multi_struct_plus_map_roundtrip() {
         .into_iter()
         .collect(),
     };
-    let value = to_value(&original);
+    let value = to_value(&original).unwrap();
     let restored: FullResponseWithExtra = from_value(&value).unwrap();
     assert_eq!(original.id, restored.id);
     assert_eq!(original.pagination, restored.pagination);

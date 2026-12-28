@@ -187,7 +187,7 @@ pub fn linked() -> Result<()> {
     let state: State = json::from_str(r#""done""#)?;
     let _ = json::to_string(&state);
     let job: Job = json::from_str(r#"{"jobId":1,"state":"queued"}"#)?;
-    let replay: Job = from_value(&to_value(&job))?;
+    let replay: Job = from_value(&to_value(&job)?)?;
     let _ = json::to_string(&replay);
     let patch: Patch = json::from_str(r#"{"limit":1}"#)?;
     let _ = json::to_string(&patch);
@@ -255,7 +255,7 @@ fn friday_response_and_replay() -> Result<()> {
     job.note = Some("waiting".into());
     let expected = r#"{"jobId":42,"state":"paused","note":"waiting","retry":{"afterSeconds":30}}"#;
     assert_eq!(json::to_string(&job), expected);
-    let replay: Job = from_value(&to_value(&job))?;
+    let replay: Job = from_value(&to_value(&job)?)?;
     assert_eq!(json::to_string(&replay), expected);
     Ok(())
 }

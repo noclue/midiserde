@@ -81,7 +81,7 @@ fn validate() {
     let source = flat();
     let direct: Flat = transcode(&source).unwrap();
     let text: Flat = json::from_str(&json::to_string(&source)).unwrap();
-    let tree: Flat = from_value(&to_value(&source)).unwrap();
+    let tree: Flat = from_value(&to_value(&source).unwrap()).unwrap();
     assert_eq!(direct.name, text.name);
     assert_eq!(direct.n, tree.n);
 
@@ -115,7 +115,7 @@ fn bench_flat(c: &mut Criterion) {
     });
     g.bench_function("tree", |b| {
         b.iter(|| {
-            let value = to_value(black_box(&source));
+            let value = to_value(black_box(&source)).unwrap();
             let out: Flat = from_value(&value).unwrap();
             black_box(out);
         })
@@ -141,7 +141,7 @@ fn bench_base_child(c: &mut Criterion) {
     });
     g.bench_function("tree", |b| {
         b.iter(|| {
-            let value = to_value(black_box(&source));
+            let value = to_value(black_box(&source)).unwrap();
             let out: Child = from_value(&value).unwrap();
             black_box(out);
         })
@@ -173,7 +173,7 @@ fn bench_string_map(c: &mut Criterion) {
     });
     g.bench_function("tree", |b| {
         b.iter(|| {
-            let value = to_value(black_box(&source));
+            let value = to_value(black_box(&source)).unwrap();
             let out: BTreeMap<String, String> = from_value(&value).unwrap();
             black_box(out);
         })
@@ -199,7 +199,7 @@ fn bench_object_array(c: &mut Criterion) {
     });
     g.bench_function("tree", |b| {
         b.iter(|| {
-            let value = to_value(black_box(&source));
+            let value = to_value(black_box(&source)).unwrap();
             let out: Vec<Row> = from_value(&value).unwrap();
             black_box(out);
         })

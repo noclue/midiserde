@@ -22,7 +22,7 @@ fn row_source_is_rust_without_runtime_internals() {
     assert!(text.ends_with('\n'));
     assert!(!text.ends_with("\n\n"));
     assert!(text.contains(&format!("midiserde_codegen {}", env!("CARGO_PKG_VERSION"))));
-    assert!(text.contains("midiserde 0.1.4"));
+    assert!(text.contains("midiserde 0.2.0"));
     assert!(text.contains("unknown_fields: ignore"));
     assert!(text.contains("make_place!"));
     assert!(text.contains("\"rowId\""));

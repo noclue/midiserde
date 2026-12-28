@@ -8,4 +8,4 @@ publish = false
 description = "Friday's job client. Paused is a known state and retry is a typed field."
 
 [dependencies]
-midiserde = { path = "../../../midiserde", version = "0.1.4", default-features = false }
+midiserde = { path = "../../../midiserde", version = "0.2.0", default-features = false }

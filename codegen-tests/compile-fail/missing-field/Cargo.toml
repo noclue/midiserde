@@ -7,4 +7,4 @@ edition = "2021"
 publish = false
 
 [dependencies]
-midiserde = { path = "../../../midiserde", version = "0.1.4", default-features = false }
+midiserde = { path = "../../../midiserde", version = "0.2.0", default-features = false }

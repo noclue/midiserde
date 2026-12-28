@@ -9,13 +9,13 @@ members = [
 ]
 
 [workspace.package]
-version = "0.1.4"
+version = "0.2.0"
 edition = "2021"
 authors = ["Kiril Karaatanasov <karaatanasov@gmail.com>"]
 license = "Apache-2.0"
 repository = "https://github.com/noclue/midiserde"
 
 [workspace.dependencies]
-midi-internal = { path = "derive", version = "=0.1.4" }
-midiserde_codegen = { path = "codegen", version = "=0.1.4" }
-midi-codegen-core = { path = "codegen-core", version = "=0.1.4" }
+midi-internal = { path = "derive", version = "=0.2.0" }
+midiserde_codegen = { path = "codegen", version = "=0.2.0" }
+midi-codegen-core = { path = "codegen-core", version = "=0.2.0" }

@@ -114,7 +114,7 @@ dependencies = [
 
 [[package]]
 name = "midi-codegen-core"
-version = "0.1.4"
+version = "0.2.0"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -124,7 +124,7 @@ dependencies = [
 
 [[package]]
 name = "midi-internal"
-version = "0.1.4"
+version = "0.2.0"
 dependencies = [
  "midi-codegen-core",
  "proc-macro2",
@@ -134,7 +134,7 @@ dependencies = [
 
 [[package]]
 name = "midiserde"
-version = "0.1.4"
+version = "0.2.0"
 dependencies = [
  "base64",
  "bytes",

@@ -9,7 +9,7 @@ publish = false
 description = "The same Row impl with the runtime crate renamed to midi."
 
 [dependencies]
-midi = { package = "midiserde", path = "../../midiserde", version = "0.1.4", default-features = false, features = ["base64"] }
+midi = { package = "midiserde", path = "../../midiserde", version = "0.2.0", default-features = false, features = ["base64"] }
 
 [build-dependencies]
-midi = { package = "midiserde", path = "../../midiserde", version = "0.1.4", default-features = false, features = ["codegen"] }
+midi = { package = "midiserde", path = "../../midiserde", version = "0.2.0", default-features = false, features = ["codegen"] }

@@ -10,14 +10,14 @@ Generate JSON implementations for Rust types from a build script or an offline c
 
 ## Quick start
 
-The application owns the struct. The build script writes the impls. Runtime version `0.1.4` is the first release with `midiserde::protocol` and `midiserde::codegen`.
+The application owns the struct. The build script writes the impls. Runtime version `0.2.0` is the first release with `midiserde::protocol` and `midiserde::codegen`.
 
 ```toml
 [dependencies]
-midiserde = { version = "0.1.4", default-features = false }
+midiserde = { version = "0.2.0", default-features = false }
 
 [build-dependencies]
-midiserde = { version = "0.1.4", default-features = false, features = ["codegen"] }
+midiserde = { version = "0.2.0", default-features = false, features = ["codegen"] }
 ```
 
 Use Cargo's feature resolver 2 or later so the build script's `codegen` feature stays off the runtime crate. That is the default for edition 2021 packages; a virtual workspace must set `resolver = "2"`.
@@ -63,7 +63,7 @@ The same builder is available as `midiserde_codegen` for host tools that do not 
 
 ```toml
 [dependencies]
-midiserde_codegen = "0.1.4"
+midiserde_codegen = "0.2.0"
 ```
 
 ```rust

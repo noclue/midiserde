@@ -1,6 +1,6 @@
 # `midiserde::transcode` — convert Rust values without building a JSON tree
 
-**Status:** implemented and measured on `topic/transcode` on 20 December 2026. Additive public API. Independent runtime change; listed under 0.1.4. Neither the [codegen milestone](midiserde_codegen.md) nor the vCenter Automation client depends on it. Recorded measurements are in [Recorded results](#recorded-results).
+**Status:** implemented and measured on `topic/transcode` on 20 December 2026. Additive public API. Independent runtime change; listed under 0.2.0. Neither the [codegen milestone](midiserde_codegen.md) nor the vCenter Automation client depends on it. Recorded measurements are in [Recorded results](#recorded-results).
 
 ## 1. User contract
 
@@ -16,7 +16,7 @@ For example, an SDK receives a base error with an open string discriminator and 
 
 ```rust
 // Today, inside the branch that checked the discriminator:
-let details: InvalidClient = midiserde::from_value(&midiserde::to_value(&error))?;
+let details: InvalidClient = midiserde::from_value(&midiserde::to_value(&error)?)?;
 
 // Proposed replacement:
 let details: InvalidClient = midiserde::transcode(&error)?;
@@ -29,7 +29,7 @@ The base serializer emits the captured `challenge` as an ordinary member. The ch
 `protocol::Error` carries no detail, so a caller cannot tell a depth rejection from a missing field. The rustdoc and guide must state:
 
 - more than 128 nested containers is an error, including inside captured or ignored extras, so a value that `json::from_str` accepted can still fail here;
-- `from_value` has the same limit and `to_value` panics above 1024 (section 3);
+- `from_value` and `to_value` have the same limit (section 3);
 - success does not prove the type, so check the tag first;
 - the error does not say which of these happened.
 
@@ -67,7 +67,7 @@ The `&str` passed to `key()` is valid only for that call. The `de::Map` signatur
 
 ### Observable differences from other paths
 
-- **Depth:** more than 128 nested containers is an error. `from_value` runs on the same `drive`, so it has the same limit. `to_value` returns a plain `Value` and cannot report an error, so it accepts 1024 and then panics, as its docs say. miniserde's text reader and writer keep their stacks on the heap, so they accept deeper input.
+- **Depth:** more than 128 nested containers is an error. `from_value` runs on the same `drive` and `to_value` is `transcode::<Value>`, so both have the same limit. miniserde's text reader and writer keep their stacks on the heap, so they accept deeper input.
 - **Order and duplicates:** forward every key in source order, as the text path does. `to_value` sorts object keys and collapses duplicates; `transcode` does neither. The two frontends differ here:
   - A derived source emits both keys when its flattened map repeats a declared field. A generated source omits captured keys that match a declared field.
   - A derived target keeps the last value on all three paths. A generated target rejects a repeated declared key through `transcode` and text, but accepts the tree's collapsed value.
@@ -136,7 +136,7 @@ Declare `required-features` for `transcode_sdk`. Most existing integration tests
    - **Mixed**, in `interop`, which already has the generated `Job`, the derive macros and a derived `PausedJob` with a required `retry`. Convert `Job` → `PausedJob` → `Job`, including a missing and a wrong-typed `retry`. For the duplicate case, add a derived source with a flattened map that repeats `jobId`: converting it to `Job` must fail through `transcode` and text, and succeed through the tree.
 
    The generated `Job` types have no `PartialEq`. Compare fields or `json::to_string` output; do not change the generated types for the tests.
-5. **Differential tests:** an `arbtest` property test over `json::Value` trees with depth at most 128. Value objects have unique keys and integers normalize the same way on both sides, so compare `json::to_string` of `transcode::<Value>` with that of `from_value(&to_value(..))`; `Value` has no `PartialEq`. Bias some cases towards depths 126-128. Compare typed outputs for the fixtures in test 4 against tree and text, using `BTreeMap`, finite floats and unique keys. Keep explicit counterexamples for depth, duplicates, key order, non-finite floats and a finite float the text path changes. If a miniserde update fixes that float, update the test and the docs.
+5. **Differential tests:** an `arbtest` property test over `json::Value` trees with depth at most 128. Value objects have unique keys, so compare `json::to_string` of `transcode::<Value>` with that of the source; `Value` has no `PartialEq`. Bias some cases towards depths 126-128. Compare typed outputs for the fixtures in test 4 against tree and text, using `BTreeMap`, finite floats and unique keys. Keep explicit counterexamples for depth, duplicates, key order, non-finite floats and a finite float the text path changes. If a miniserde update fixes that float, update the test and the docs.
 6. **Depth and stack:** test a scalar at depth 0, then sequences, maps and alternating containers at 1, 127, 128 and 129. Add wide shallow inputs, an over-deep ignored value and an error at depth 128. The stack budget has its own harness below.
 
 ### Stack budget
@@ -211,6 +211,8 @@ A throwaway prototype of both drivers, release build on one Apple Silicon Mac, b
 Direct was 1.3-3.9x faster than text and 1.5-3.3x faster than the tree. The recorded implementation results below replace these numbers for publication.
 
 ### Recorded results
+
+The tree rows predate 0.2.0, where `to_value` became `transcode::<Value>`. It is now about 30% slower and allocates more (`codegen-tests/alloc/baseline.json` has the new counts), so the ratios against tree below are slightly low. The text and direct paths did not change.
 
 Release run of commit `baa65e1` on an otherwise idle Apple M5 (`aarch64-apple-darwin`) on AC power, rustc 1.100.1 (20ddd0171 2026-11-25). Criterion 0.8, default settings, 100 samples; the second of two consecutive runs, which had the tighter intervals. Times below are Criterion's point estimates, with their 95% confidence intervals. Direct conversion was faster than both other paths on every fixture, and used no more allocation operations, requested bytes, or peak live bytes.
 
