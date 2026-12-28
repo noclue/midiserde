@@ -53,7 +53,7 @@ fn check_fixture(dir: &str, generated: String, needles: &[&str]) {
     copy_tree(&fixture, &scratch);
     fs::write(scratch.join("src/impl.rs"), generated).unwrap();
     let output = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
-        .args(["check", "--offline", "--manifest-path"])
+        .args(["check", "--manifest-path"])
         .arg(scratch.join("Cargo.toml"))
         .env("CARGO_TARGET_DIR", scratch.join("target"))
         .output()
