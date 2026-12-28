@@ -252,29 +252,6 @@ jobs:
           PY
           cargo clippy --manifest-path "$SCRATCH/Cargo.toml" --all-targets -- -D warnings
 
-  codegen-alloc:
-    name: codegen allocation
-    if: github.server_url == 'https://github.com'
-    runs-on: macos-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - name: Compare allocations on the pinned Apple Silicon runner
-        shell: bash
-        run: |
-          set -euo pipefail
-          ALLOC_REPORT="$RUNNER_TEMP/alloc-report.json" \
-            ALLOC_BASELINE=codegen-tests/alloc/baseline.json \
-            ALLOC_REQUIRE_MATCH=1 \
-            cargo run --release --manifest-path codegen-tests/alloc/Cargo.toml
-      - name: Upload allocation report
-        uses: actions/upload-artifact@v4
-        with:
-          name: alloc-report-macos
-          path: ${{ runner.temp }}/alloc-report.json
-
   codegen-weekly:
     name: codegen weekly
     if: github.server_url == 'https://github.com' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')

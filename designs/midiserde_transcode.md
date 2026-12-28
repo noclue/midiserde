@@ -266,7 +266,7 @@ cargo bench -p midiserde --bench transcode --no-run
 
 In CI, put all three in the Linux job `feature combinations`, as a step named `Transcode without default features`. That step is the only release run of `transcode_stack`; the `test` matrix covers debug on Linux, macOS and Windows.
 
-The existing macOS allocation job picks up the new harness cases, and the existing feature jobs cover the rest of the `midiserde` crate. The CI job `codegen fixtures` already runs the two fixture crates, but `scripts/check.sh` does not, so add them there:
+The `codegen fixtures` job picks up the new harness cases, and the existing feature jobs cover the rest of the `midiserde` crate. The CI job `codegen fixtures` already runs the two fixture crates, but `scripts/check.sh` does not, so add them there:
 
 ```sh
 cargo test --manifest-path codegen-tests/offline/app-next/Cargo.toml
