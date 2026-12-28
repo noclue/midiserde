@@ -15,8 +15,8 @@ pub fn ser(input: &DeriveInput, error: syn::Error) -> TokenStream {
         #error
 
         #[allow(deprecated)]
-        impl #impl_generics miniserde::Serialize for #ident #ty_generics #where_clause {
-            fn begin(&self) -> miniserde::ser::Fragment {
+        impl #impl_generics midiserde::Serialize for #ident #ty_generics #where_clause {
+            fn begin(&self) -> midiserde::protocol::ser::Fragment<'_> {
                 ::core::unreachable!()
             }
         }
@@ -34,8 +34,8 @@ pub fn de(input: &DeriveInput, error: syn::Error) -> TokenStream {
         #error
 
         #[allow(deprecated)]
-        impl #impl_generics miniserde::Deserialize for #ident #ty_generics #where_clause {
-            fn begin(__out: &mut ::core::option::Option<Self>) -> &mut dyn miniserde::de::Visitor {
+        impl #impl_generics midiserde::Deserialize for #ident #ty_generics #where_clause {
+            fn begin(__out: &mut ::core::option::Option<Self>) -> &mut dyn midiserde::protocol::de::Visitor {
                 ::core::unreachable!()
             }
         }

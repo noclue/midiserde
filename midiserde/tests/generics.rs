@@ -49,7 +49,7 @@ fn single_parameter() {
     let j = json::to_string(&v);
     assert_eq!(j, r#"{"v":5}"#);
     assert_eq!(json::from_str::<Wrap<u32>>(&j).unwrap(), v);
-    assert_eq!(from_value::<Wrap<u32>>(&to_value(&v)).unwrap(), v);
+    assert_eq!(from_value::<Wrap<u32>>(&to_value(&v).unwrap()).unwrap(), v);
 
     let nested = Wrap {
         v: Wrap { v: "x".to_owned() },

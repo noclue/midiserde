@@ -1,0 +1,15 @@
+[workspace]
+resolver = "2"
+
+[package]
+name = "row-renamed"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The same Row impl with the runtime crate renamed to midi."
+
+[dependencies]
+midi = { package = "midiserde", path = "../../midiserde", version = "0.2.0", default-features = false, features = ["base64"] }
+
+[build-dependencies]
+midi = { package = "midiserde", path = "../../midiserde", version = "0.2.0", default-features = false, features = ["codegen"] }

@@ -56,7 +56,7 @@ fn to_value_basic() {
         name: "test".into(),
         count: 42,
     };
-    let value = to_value(&v);
+    let value = to_value(&v).unwrap();
     let j = json::to_string(&value);
     assert!(j.contains(r#""name":"test""#));
     assert!(j.contains(r#""count":42"#));
@@ -68,7 +68,7 @@ fn to_value_roundtrip() {
         name: "roundtrip".into(),
         count: 99,
     };
-    let value = to_value(&original);
+    let value = to_value(&original).unwrap();
     let restored: Basic = from_value(&value).unwrap();
     assert_eq!(original, restored);
 }
@@ -80,7 +80,7 @@ fn to_value_with_base64() {
         name: "encoded".into(),
         payload: b"Hello".to_vec(),
     };
-    let value = to_value(&v);
+    let value = to_value(&v).unwrap();
     let j = json::to_string(&value);
     assert!(j.contains(r#""payload":"SGVsbG8=""#));
 }
@@ -98,15 +98,15 @@ fn from_value_invalid_base64() {
 fn signed_values_deserialize_into_unsigned_types() {
     use miniserde::json::{Number, Value};
 
-    // `to_value` stores every signed integer as `I64`, even when non-negative.
-    let v = to_value(&5i32);
-    assert!(matches!(v, Value::Number(Number::I64(5))));
+    // `to_value` stores a non-negative integer as `U64`, as the parser does.
+    let v = to_value(&5i32).unwrap();
+    assert!(matches!(v, Value::Number(Number::U64(5))));
     assert_eq!(from_value::<u32>(&v).unwrap(), 5);
     assert_eq!(from_value::<u8>(&Value::Number(Number::I64(0))).unwrap(), 0);
     assert_eq!(from_value::<i64>(&v).unwrap(), 5);
 
     // Negative values still reach `negative`.
-    let v = to_value(&-5i32);
+    let v = to_value(&-5i32).unwrap();
     assert_eq!(from_value::<i32>(&v).unwrap(), -5);
     assert!(from_value::<u32>(&v).is_err());
     assert_eq!(
@@ -125,7 +125,7 @@ fn signed_fields_move_into_unsigned_fields() {
     struct Unsigned {
         port: u16,
     }
-    let v = to_value(&Signed { port: 8080 });
+    let v = to_value(&Signed { port: 8080 }).unwrap();
     assert_eq!(from_value::<Unsigned>(&v).unwrap(), Unsigned { port: 8080 });
 }
 
@@ -150,6 +150,41 @@ fn non_negative_i64_replays_like_parsed_json() {
         json::to_string(&from_value::<Value>(&five).unwrap()),
         json::to_string(&five)
     );
+}
+
+fn nested_arrays(depth: usize) -> miniserde::json::Value {
+    let mut text = String::new();
+    for _ in 0..depth {
+        text.push('[');
+    }
+    text.push('0');
+    for _ in 0..depth {
+        text.push(']');
+    }
+    json::from_str(&text).unwrap()
+}
+
+fn nested_objects(depth: usize) -> miniserde::json::Value {
+    let mut text = String::new();
+    for _ in 0..depth {
+        text.push_str("{\"a\":");
+    }
+    text.push('0');
+    for _ in 0..depth {
+        text.push('}');
+    }
+    json::from_str(&text).unwrap()
+}
+
+#[test]
+fn from_value_and_to_value_accept_128_containers_and_reject_129() {
+    use miniserde::json::Value;
+    for nested in [nested_arrays, nested_objects] {
+        assert!(from_value::<Value>(&nested(128)).is_ok());
+        assert!(from_value::<Value>(&nested(129)).is_err());
+        assert!(to_value(&nested(128)).is_ok());
+        assert!(to_value(&nested(129)).is_err());
+    }
 }
 
 #[test]

@@ -1,0 +1,17 @@
+[package]
+name = "midiserde-codegen-reference"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[[test]]
+name = "reference"
+path = "reference.rs"
+
+[features]
+derive-baseline = ["midiserde/macros"]
+
+[dev-dependencies]
+midiserde = { path = "../../midiserde", default-features = false }

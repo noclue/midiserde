@@ -180,6 +180,8 @@ fn te_identity_makes_chunked_framing_sized() {
         "identity",
         "gzip, identity",
         "identity;q=0.5, chunked;q=0.1",
+        "chunked, identity;q=inf",
+        "chunked;q=2.0, identity;q=inf",
     ] {
         let (value, walks) = counted();
         let (addr, server) = serve(move |request| {
@@ -201,6 +203,29 @@ fn te_identity_makes_chunked_framing_sized() {
         assert_eq!(response.body, b"\"ok\"");
         assert_eq!(server.join().unwrap(), 2, "{te}");
     }
+}
+
+/// `q=NaN` has no order, so the helper sends a sized body. The unit test in
+/// `tiny_http.rs` covers a header long enough to panic `sort_by`: tiny_http 0.12
+/// panics on that one itself.
+#[test]
+fn te_identity_with_nan_q_makes_chunked_framing_sized() {
+    let (value, walks) = counted();
+    let (addr, server) = serve(move |request| {
+        respond_json(request, 200u16, &value, Framing::Chunked).unwrap();
+        walks.load(Ordering::SeqCst)
+    });
+    let response = exchange(
+        addr,
+        "GET / HTTP/1.1\r\nHost: localhost\r\nTE: identity;q=NaN\r\nConnection: close\r\n\r\n",
+    );
+    assert_eq!(response.header("content-length"), Some("4"), "{response:?}");
+    assert!(
+        response.header("transfer-encoding").is_none(),
+        "{response:?}"
+    );
+    assert_eq!(response.body, b"\"ok\"");
+    assert_eq!(server.join().unwrap(), 2);
 }
 
 /// A `TE` that tiny_http would not resolve to identity stays chunked: one walk,
@@ -389,8 +414,8 @@ impl<R: Read> Read for RecordingReader<R> {
 
 #[test]
 fn tiny_http_read_sizes_on_the_identity_and_chunked_paths() {
-    // Identity: std's copy into tiny_http's 1 KiB `BufWriter` reads 1024 bytes
-    // at a time (the writer's spare capacity), not the 8 KiB `copy` default.
+    // Identity and chunked both read through `std::io::copy`, which uses an
+    // 8 KiB buffer. tiny_http's 1 KiB `BufWriter` does not shrink that.
     let value = "b".repeat(5_000);
     let sizes = Arc::new(std::sync::Mutex::new(Vec::new()));
     let recorded = Arc::clone(&sizes);

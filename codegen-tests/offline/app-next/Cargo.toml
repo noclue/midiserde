@@ -1,0 +1,15 @@
+[workspace]
+
+[package]
+name = "job-app-next"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The application against Friday's regenerated SDK."
+
+[dependencies]
+job-sdk-next = { path = "../sdk-next" }
+midiserde = { path = "../../../midiserde", version = "0.2.0", default-features = false }
+
+[dev-dependencies]
+job-sdk = { path = "../sdk" }

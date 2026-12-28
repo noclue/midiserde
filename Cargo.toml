@@ -1,3 +1,21 @@
 [workspace]
 resolver = "2"
-members = ["midiserde", "derive", "midiserde_examples"]
+members = [
+    "midiserde",
+    "derive",
+    "midiserde_examples",
+    "codegen-core",
+    "codegen",
+]
+
+[workspace.package]
+version = "0.2.0"
+edition = "2021"
+authors = ["Kiril Karaatanasov <karaatanasov@gmail.com>"]
+license = "Apache-2.0"
+repository = "https://github.com/noclue/midiserde"
+
+[workspace.dependencies]
+midi-internal = { path = "derive", version = "=0.2.0" }
+midiserde_codegen = { path = "codegen", version = "=0.2.0" }
+midi-codegen-core = { path = "codegen-core", version = "=0.2.0" }

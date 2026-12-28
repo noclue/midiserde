@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.2.0
+
+### Improvements
+
+- **`transcode`**: convert a borrowed `Serialize` source into an owned `Deserialize` target without building JSON text or a `Value` tree. More than 128 nested containers is an error. `protocol::Error` does not say whether conversion failed because of depth, a missing field, or a type mismatch. Check a discriminator before converting.
+- **`midiserde::protocol`**: public re-exports of the miniserde visitor modules, `make_place`, `Error`, and `Result`. Generated code and the derive macros use this path. Derives can still name a local `midiserde` crate, including `extern crate self as midiserde`.
+- **Derives need only `midiserde`.** A crate that uses the derive macros no longer has to list `miniserde` as a direct dependency.
+- **`midiserde::codegen`**: optional re-export of the builder. Enable the `codegen` feature in a build script or offline generator. Runtime crates leave it off.
+- **`midiserde_codegen` 0.2.0**: a builder for build scripts and offline generators. It returns formatted `Serialize` and `Deserialize` impls for types the caller already declares. Unknown object keys can be ignored, rejected, or captured. String enums can keep an open fallback. Optional fields choose null and omission explicitly.
+- **`midi-codegen-core` 0.2.0**: the shared plan, naming, and enum emitter behind the derive macros and `midiserde_codegen`. Struct emission still has separate derive and builder lowerings. It is a normal library and does not depend on the runtime.
+
+The four published crates share version 0.2.0. The runtime and `midi-internal` stay pinned to the same version. Generated headers name midiserde 0.2.0 as the minimum runtime. The host crates build on Rust 1.71. Generated source follows the runtime's existing feature floors.
+
+The lowest accepted dependency versions are now miniserde 0.1.44, chrono 0.4.35 and time 0.3.37. miniserde 0.1.44 changed how `json::to_string` writes some floats (`1e+20`, earlier `1e20`), and streamed output matches that form.
+
+### Breaking changes
+
+- **`to_value` returns `Result<Value>`** instead of `Value`. Add `?` or `.unwrap()` to each call. It also stores non-negative signed integers as `Number::U64`, as parsing JSON text does, where it used to store `Number::I64`.
+- **Depth limits on `from_value` and `to_value`.** Both, and `replay_value_to_visitor`, return an error above 128 nested containers, like `transcode`. They used to recurse without a check, so deep data could overflow the stack and abort the process.
+- **Enum derives use `midiserde::` paths.** They used to name `miniserde`, so an enum derive also worked in a crate that renames the `midiserde` dependency and lists `miniserde`. Struct derives never did. With `mini = { package = "midiserde", .. }`, add `extern crate mini as midiserde;` at the crate root. Struct derives then work too.
+
+### Fixes
+
+- **tiny_http `TE` parsing**: a request whose long `TE` header mixes `q=NaN` with ordinary q-values no longer aborts the process. The helper panicked, and dropping the unanswered request panicked again. tiny_http 0.12 itself still panics on such a header, which unwinds only the thread that handles the request. Any `q=NaN` now selects a sized body.
+- **Derive field names**: a field named after a constant or variant in scope, such as `None`, compiles. A field with its own `#[allow(non_snake_case)]` compiles under `deny(warnings)`. A type whose raw lifetime matches a generated name compiles.
+- **`midiserde_codegen`**: array-length attributes, overflowing lengths, empty generic brackets, keyword paths, and `crate` / `self` inside type arguments are rejected. `super::super::codec` is accepted.
+
 ## 0.1.3
 
 ### Improvements
@@ -8,7 +35,6 @@
 - **`blocking` feature**: `JsonReader` implements `std::io::Read` and serializes on the caller's thread into the buffer passed to `read`. It borrows the value, starts no threads, and is not `Send`. `to_reader` has no length. `to_sized_reader` walks the value once and reports that length from `content_length`. A sized reader whose second pass has a different length returns `InvalidData` carrying `LengthMismatch`, instead of the bytes that would complete a wrong body. When the body is too long, `actual` is a lower bound, and a mismatch found exactly at the declared length reports `actual == expected + 1`. The feature requires Rust 1.78 and supports `wasm32`. `full` includes it.
 - **`ureq` feature**: `blocking::ureq::RequestBuilderExt` sends that reader as a ureq request body. `send_json_stream` is chunked. `send_json_stream_sized` sets `Content-Length`. Both set `Content-Type: application/json` when it is absent, and refuse a `Content-Length` or `Transfer-Encoding` already on the builder. The feature depends on ureq 3.6, requires Rust 1.85, and does not support `wasm32`. `full` does not include it.
 - **`tiny_http` feature**: `blocking::tiny_http::{json_response, respond_json}` build a JSON response. `Framing::Chunked` is sent as sized on HTTP/1.0 and when the request's `TE` header resolves to `identity`, because an unsized identity body makes tiny_http buffer the whole JSON. `Framing::Sized` leaves a failed body shorter than `Content-Length`, except when `TE` forces chunked framing, and except on a keep-alive connection where the next response can be written into that gap. The feature requires Rust 1.78 and does not support `wasm32`. `full` does not include it.
-- **`StreamError::LengthMismatch`** is now a tuple variant holding the shared `LengthMismatch` struct. The struct is `non_exhaustive`. `stream` has not been released, so this replaces the previous field shape before anyone could depend on it.
 
 ## 0.1.2
 

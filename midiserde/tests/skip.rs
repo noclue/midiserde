@@ -130,7 +130,7 @@ fn skip_deserializing_roundtrip() {
         a: "alpha".into(),
         b: 100,
     };
-    let value = to_value(&original);
+    let value = to_value(&original).unwrap();
     let restored: WithSkipDe = from_value(&value).unwrap();
     assert_eq!(original.a, restored.a);
     assert_eq!(restored.b, 0); // b is skip_deserializing, so always Default

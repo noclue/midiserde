@@ -1,4 +1,5 @@
 /target/
+codegen-tests/**/target/
 /Cargo.lock
 .DS_Store
 skills/

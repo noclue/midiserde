@@ -137,7 +137,7 @@ mod tests {
         let permits = Arc::new(Semaphore::new(1));
         let (jobs_tx, jobs_rx) = mpsc::channel(1);
         let (replies_tx, mut replies_rx) = mpsc::channel(1);
-        let mut producer = Box::pin(produce(
+        let mut producer = std::pin::pin!(produce(
             "hello world, this is longer".to_owned(),
             8,
             jobs_rx,

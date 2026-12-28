@@ -41,7 +41,7 @@ The feature needs Rust 1.85, because that is ureq 3.6's own minimum, and it depe
 
 ureq does not follow a 307 or 308 for a request that has a body. The caller gets `Error::RedirectFailed`, and the value is not read again. A length change reaches the caller as `ureq::Error::Io` with `ErrorKind::InvalidData`.
 
-These measurements are for ureq 3.6.0. That version keeps calling `read` if a reader returns `Ok(0)` before a `Content-Length` the caller set. A reader that ended after one byte of a declared length of 100 was called more than 1,000 times inside 200 ms. The helpers never do this: a sized reader fails before it would hand over the last declared byte, and a caller-supplied length is rejected. A hand-built `SendBody::from_reader` with a short length can spin. After a read error or a panic in `read`, ureq 3.6.0 drops the connection, so the next request opens a new one.
+These measurements are for ureq 3.6.0. That version keeps calling `read` if a reader returns `Ok(0)` before a `Content-Length` the caller set. A reader that ended after one byte of a declared length of 100 was called more than 1,000 times inside 200 ms. The helpers never do this: a sized reader fails before it would hand over the last declared byte, and a caller-supplied length is rejected. A hand-built `SendBody::from_reader` with a short length can spin on 3.6.0; ureq 3.6.1 returns an error instead. After a read error or a panic in `read`, ureq 3.6.0 drops the connection, so the next request opens a new one.
 
 ## tiny_http
 

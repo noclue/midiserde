@@ -4,6 +4,7 @@
     feature = "jiff",
     feature = "time"
 ))]
+#[allow(unsafe_code)]
 mod wire;
 
 #[cfg(feature = "base64")]

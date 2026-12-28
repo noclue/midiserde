@@ -1,22 +1,28 @@
 //! Deserialization derive implementation.
 //!
-//! For every struct, generates:
-//! - `miniserde::Deserialize` + `Visitor` + `__State` (standard miniserde place pattern)
-//! - `__KeyMap` + `de::Map` (standalone key-routing map)
-//! - `midiserde::FlattenMap<T>` (typed build + accepts_key for flatten routing)
-//! - `midiserde::FlattenDeserialize` (factory for FlattenMap)
-//!
-//! __State wraps __KeyMap so flatten and non-flatten structs share identical
-//! key-routing logic. Flatten parents use FlattenMap builders for struct
-//! flatten fields and only buffer for HashMap flatten (if present).
+//! Lowers a struct or enum into a [`midi_codegen_core::Plan`] and emits the
+//! shared implementation. Attribute parsing, spans, warnings and fallback
+//! impls stay here.
 
 use crate::{attr, attr::DefaultKind, bound, fallback};
-use proc_macro2::{Span, TokenStream};
-use quote::{format_ident, quote};
-use syn::{
-    parse_quote, spanned::Spanned, Data, DataEnum, DataStruct, DeriveInput, Error, Fields,
-    FieldsNamed, Result,
+use midi_codegen_core::{
+    Body, Contracts, DePlan, DeSlot, Direction, Duplicates, EnumPlan, EnumUnknown, FieldPlan,
+    Missing, Plan, Reader, StructPlan, UnknownFieldsPlan, VariantPlan,
 };
+use proc_macro2::{Span, TokenStream};
+use quote::quote;
+use syn::punctuated::Punctuated;
+use syn::{
+    parse_quote, spanned::Spanned, token, Data, DataEnum, DataStruct, DeriveInput, Error, Fields,
+    FieldsNamed, Result, WhereClause,
+};
+
+fn empty_where() -> WhereClause {
+    WhereClause {
+        where_token: token::Where::default(),
+        predicates: Punctuated::new(),
+    }
+}
 
 fn default_fill_expr(
     default: &Option<DefaultKind>,
@@ -61,232 +67,6 @@ fn validate_flattened(field_info: &[FieldInfo]) -> Result<()> {
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
-fn generate_keymap_code(
-    ident: &syn::Ident,
-    field_info: &[FieldInfo],
-    direct_fields: &[&FieldInfo],
-    struct_flatten_fields: &[&FieldInfo],
-    map_flatten_field: Option<&FieldInfo>,
-    impl_generics: &syn::ImplGenerics,
-    ty_generics: &syn::TypeGenerics,
-    where_clause: Option<&syn::WhereClause>,
-    bounded_where_clause: &syn::WhereClause,
-    static_where_clause: &syn::WhereClause,
-) -> TokenStream {
-    // --- struct __KeyMap fields ---
-    let keymap_direct_fields: Vec<TokenStream> = direct_fields
-        .iter()
-        .map(|f| {
-            let name = f.ident;
-            let ty = f.ty;
-            quote! { #name: ::core::option::Option<#ty>, }
-        })
-        .collect();
-
-    let all_flatten_fields: Vec<&FieldInfo> = struct_flatten_fields
-        .iter()
-        .chain(map_flatten_field.iter())
-        .copied()
-        .collect();
-
-    let keymap_flatten_fields: Vec<TokenStream> = all_flatten_fields
-        .iter()
-        .map(|f| {
-            let fname = format_ident!("__flatten_{}", f.ident);
-            let ty = f.ty;
-            quote! { #fname: ::std::boxed::Box<dyn midiserde::FlattenMap<#ty>>, }
-        })
-        .collect();
-
-    // --- __new() ---
-    let new_direct: Vec<TokenStream> = direct_fields
-        .iter()
-        .map(|f| {
-            let name = f.ident;
-            let val = if f.skip_deserializing {
-                quote! { ::core::option::Option::Some(::core::default::Default::default()) }
-            } else if f.with.is_some() {
-                quote! { ::core::option::Option::None }
-            } else {
-                quote! { miniserde::Deserialize::default() }
-            };
-            quote! { #name: #val, }
-        })
-        .collect();
-
-    let new_flatten: Vec<TokenStream> = all_flatten_fields
-        .iter()
-        .map(|f| {
-            let fname = format_ident!("__flatten_{}", f.ident);
-            let ty = f.ty;
-            quote! { #fname: <#ty as midiserde::FlattenDeserialize>::create_flatten_map(), }
-        })
-        .collect();
-
-    // --- key() match arms ---
-    let key_direct_arms: Vec<TokenStream> = direct_fields
-        .iter()
-        .filter(|f| !f.skip_deserializing)
-        .map(|f| {
-            let name = f.ident;
-            let json_key = &f.json_name;
-            if let Some(with_path) = &f.with {
-                quote! { #json_key => ::core::result::Result::Ok(#with_path::begin(&mut self.#name)), }
-            } else {
-                quote! { #json_key => ::core::result::Result::Ok(miniserde::Deserialize::begin(&mut self.#name)), }
-            }
-        })
-        .collect();
-
-    let key_flatten_checks: Vec<TokenStream> = all_flatten_fields
-        .iter()
-        .map(|f| {
-            let fname = format_ident!("__flatten_{}", f.ident);
-            quote! {
-                if self.#fname.accepts_key(__k) {
-                    return self.#fname.key(__k);
-                }
-            }
-        })
-        .collect();
-
-    let key_fallback = if !key_flatten_checks.is_empty() {
-        quote! {
-            __k => {
-                #(#key_flatten_checks)*
-                ::core::result::Result::Ok(<dyn miniserde::de::Visitor>::ignore())
-            }
-        }
-    } else {
-        quote! {
-            _ => ::core::result::Result::Ok(<dyn miniserde::de::Visitor>::ignore()),
-        }
-    };
-
-    // --- finish() ---
-    // Missing required fields are reported by `__create_instance`.
-    let finish_flatten: Vec<TokenStream> = all_flatten_fields
-        .iter()
-        .map(|f| {
-            let fname = format_ident!("__flatten_{}", f.ident);
-            quote! { self.#fname.finish()?; }
-        })
-        .collect();
-
-    // --- __create_instance() ---
-    let inst_direct: Vec<TokenStream> = direct_fields
-        .iter()
-        .map(|f| {
-            let name = f.ident;
-            if let Some(expr) = default_fill_expr(&f.default, f.skip_deserializing) {
-                quote! { let #name = self.#name.take().unwrap_or_else(#expr); }
-            } else {
-                quote! { let #name = self.#name.take().ok_or(miniserde::Error)?; }
-            }
-        })
-        .collect();
-
-    let inst_flatten: Vec<TokenStream> = all_flatten_fields
-        .iter()
-        .map(|f| {
-            let name = f.ident;
-            let fname = format_ident!("__flatten_{}", f.ident);
-            quote! { let #name = self.#fname.build()?; }
-        })
-        .collect();
-
-    let all_fieldnames: Vec<_> = field_info.iter().map(|f| f.ident).collect();
-
-    // --- accepts_key() ---
-    let direct_key_lits: Vec<TokenStream> = direct_fields
-        .iter()
-        .filter(|f| !f.skip_deserializing)
-        .map(|f| {
-            let lit = syn::LitStr::new(&f.json_name, Span::call_site());
-            quote! { #lit }
-        })
-        .collect();
-
-    let accepts_flatten: Vec<TokenStream> = all_flatten_fields
-        .iter()
-        .map(|f| {
-            let fname = format_ident!("__flatten_{}", f.ident);
-            quote! { || self.#fname.accepts_key(__k) }
-        })
-        .collect();
-
-    let accepts_key_body = match (direct_key_lits.is_empty(), accepts_flatten.is_empty()) {
-        (true, true) => quote! { false },
-        (false, true) => quote! { ::core::matches!(__k, #(#direct_key_lits)|*) },
-        (true, false) => {
-            let first_fname = format_ident!("__flatten_{}", all_flatten_fields[0].ident);
-            let rest = &accepts_flatten[1..];
-            quote! { self.#first_fname.accepts_key(__k) #(#rest)* }
-        }
-        (false, false) => {
-            quote! { ::core::matches!(__k, #(#direct_key_lits)|*) #(#accepts_flatten)* }
-        }
-    };
-
-    // --- Emit ---
-    quote! {
-        struct __KeyMap #impl_generics #where_clause {
-            #(#keymap_direct_fields)*
-            #(#keymap_flatten_fields)*
-        }
-
-        impl #impl_generics __KeyMap #ty_generics #bounded_where_clause {
-            fn __new() -> Self {
-                Self {
-                    #(#new_direct)*
-                    #(#new_flatten)*
-                }
-            }
-
-            fn __create_instance(&mut self) -> miniserde::Result<#ident #ty_generics> {
-                #(#inst_direct)*
-                #(#inst_flatten)*
-                ::core::result::Result::Ok(#ident {
-                    #(#all_fieldnames,)*
-                })
-            }
-        }
-
-        impl #impl_generics miniserde::de::Map for __KeyMap #ty_generics #bounded_where_clause {
-            fn key(&mut self, __k: &::core::primitive::str) -> miniserde::Result<&mut dyn miniserde::de::Visitor> {
-                match __k {
-                    #(#key_direct_arms)*
-                    #key_fallback
-                }
-            }
-
-            fn finish(&mut self) -> miniserde::Result<()> {
-                #(#finish_flatten)*
-                ::core::result::Result::Ok(())
-            }
-        }
-
-        impl #impl_generics midiserde::FlattenMap<#ident #ty_generics> for __KeyMap #ty_generics #bounded_where_clause {
-            fn accepts_key(&self, __k: &::core::primitive::str) -> ::core::primitive::bool {
-                #accepts_key_body
-            }
-
-            fn build(&mut self) -> miniserde::Result<#ident #ty_generics> {
-                self.__create_instance()
-            }
-        }
-
-        // `Box<dyn FlattenMap<Self>>` is `'static`, so only this impl needs
-        // every generic parameter to be `'static`.
-        impl #impl_generics midiserde::FlattenDeserialize for #ident #ty_generics #static_where_clause {
-            fn create_flatten_map() -> ::std::boxed::Box<dyn midiserde::FlattenMap<Self>> {
-                ::std::boxed::Box::new(__KeyMap::__new())
-            }
-        }
-    }
-}
-
 pub fn derive(input: &DeriveInput) -> TokenStream {
     match try_expand(input) {
         Ok(expanded) => expanded,
@@ -314,7 +94,6 @@ fn try_expand(input: &DeriveInput) -> Result<TokenStream> {
 
 pub fn derive_struct(input: &DeriveInput, fields: &FieldsNamed) -> Result<TokenStream> {
     let ident = &input.ident;
-    let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
 
     let field_info: Vec<FieldInfo> = fields
         .named
@@ -353,7 +132,6 @@ pub fn derive_struct(input: &DeriveInput, fields: &FieldsNamed) -> Result<TokenS
             .map(|f| (f.json_name.as_str(), f.ident.span(), f.attrs)),
     );
 
-    let direct_fields: Vec<_> = field_info.iter().filter(|f| !f.flatten).collect();
     let struct_flatten_fields: Vec<_> = field_info
         .iter()
         .filter(|f| f.flatten && !f.is_map_type)
@@ -361,7 +139,7 @@ pub fn derive_struct(input: &DeriveInput, fields: &FieldsNamed) -> Result<TokenS
     let map_flatten_field: Option<&FieldInfo> =
         field_info.iter().find(|f| f.flatten && f.is_map_type);
 
-    let bound = parse_quote!(miniserde::Deserialize);
+    let bound = parse_quote!(midiserde::Deserialize);
     let mut bounded_where_clause = bound::where_clause_with_bound(&input.generics, bound);
 
     for f in &field_info {
@@ -379,21 +157,75 @@ pub fn derive_struct(input: &DeriveInput, fields: &FieldsNamed) -> Result<TokenS
             .push(parse_quote!(#ty: midiserde::FlattenDeserialize));
     }
 
-    let wrapper_generics = bound::with_lifetime_bound(&input.generics, "'__a");
-    let (wrapper_impl_generics, wrapper_ty_generics, _) = wrapper_generics.split_for_impl();
+    let mut reserved = vec![ident.to_string()];
+    midi_codegen_core::reserve_generics(&input.generics, &mut reserved);
+    let mut planned = Vec::new();
+    for field in &field_info {
+        reserved.push(field.ident.to_string());
+        midi_codegen_core::reserve_type(field.ty, &mut reserved);
+        if let Some(path) = &field.with {
+            midi_codegen_core::reserve_path(path, &mut reserved);
+        }
+        if let Some(DefaultKind::Custom(path)) = &field.default {
+            midi_codegen_core::reserve_path(path, &mut reserved);
+        }
+        let de = if field.flatten {
+            None
+        } else {
+            let ty = field.ty;
+            let init = if field.skip_deserializing {
+                quote! { ::core::option::Option::Some(::core::default::Default::default()) }
+            } else if field.with.is_some() {
+                quote! { ::core::option::Option::None }
+            } else {
+                quote! { midiserde::__private::derive_default::<#ty>() }
+            };
+            let missing = match default_fill_expr(&field.default, field.skip_deserializing) {
+                Some(expr) => Missing::OrElse(expr),
+                None => Missing::Error,
+            };
+            let reader = if field.skip_deserializing {
+                None
+            } else if let Some(path) = &field.with {
+                Some(Reader::Adapter(path.clone()))
+            } else {
+                Some(Reader::Deserialize)
+            };
+            Some(DePlan {
+                slot: DeSlot::Plain,
+                init,
+                missing,
+                reader,
+            })
+        };
+        planned.push(FieldPlan {
+            ident: field.ident.clone(),
+            ty: field.ty.clone(),
+            wire: field.json_name.clone(),
+            flatten: field.flatten,
+            flatten_is_map: field.is_map_type,
+            de,
+            ser: None,
+        });
+    }
 
-    let keymap_code = generate_keymap_code(
-        ident,
-        &field_info,
-        &direct_fields,
-        &struct_flatten_fields,
-        map_flatten_field,
-        &impl_generics,
-        &ty_generics,
-        where_clause,
-        &bounded_where_clause,
-        &bound::with_static_bounds(&input.generics, &bounded_where_clause),
-    );
+    let static_where = bound::with_static_bounds(&input.generics, &bounded_where_clause);
+    let plan = Plan {
+        ident: ident.clone(),
+        generics: input.generics.clone(),
+        bounded_where: bounded_where_clause,
+        static_where,
+        krate: parse_quote!(midiserde),
+        direction: Direction::Deserialize,
+        allow_deprecated: true,
+        reserved,
+        body: Body::Struct(StructPlan {
+            fields: planned,
+            unknown: UnknownFieldsPlan::Ignore,
+            contracts: Contracts::DeserializeFlatten,
+            duplicates: Duplicates::LastWins,
+        }),
+    };
 
     let deprecation_check = attr::with_deprecation_check(
         &input.attrs,
@@ -401,54 +233,11 @@ pub fn derive_struct(input: &DeriveInput, fields: &FieldsNamed) -> Result<TokenS
             .iter()
             .filter_map(|f| f.with.as_ref().map(|with| (with, f.attrs))),
     );
-
+    let expanded = midi_codegen_core::emit(&plan);
     Ok(quote! {
         #deprecation_check
         #(#warnings)*
-
-        #[allow(deprecated, non_upper_case_globals)]
-        const _: () = {
-            #keymap_code
-
-            #[repr(C)]
-            struct __Visitor #impl_generics #where_clause {
-                __out: ::core::option::Option<#ident #ty_generics>,
-            }
-
-            impl #impl_generics miniserde::Deserialize for #ident #ty_generics #bounded_where_clause {
-                fn begin(__out: &mut ::core::option::Option<Self>) -> &mut dyn miniserde::de::Visitor {
-                    unsafe {
-                        &mut *::core::ptr::addr_of_mut!(*__out).cast::<__Visitor #ty_generics>()
-                    }
-                }
-            }
-
-            impl #impl_generics miniserde::de::Visitor for __Visitor #ty_generics #bounded_where_clause {
-                fn map(&mut self) -> miniserde::Result<::std::boxed::Box<dyn miniserde::de::Map + '_>> {
-                    ::core::result::Result::Ok(::std::boxed::Box::new(__State {
-                        __key_map: __KeyMap::__new(),
-                        __out: &mut self.__out,
-                    }))
-                }
-            }
-
-            struct __State #wrapper_impl_generics #where_clause {
-                __key_map: __KeyMap #ty_generics,
-                __out: &'__a mut ::core::option::Option<#ident #ty_generics>,
-            }
-
-            impl #wrapper_impl_generics miniserde::de::Map for __State #wrapper_ty_generics #bounded_where_clause {
-                fn key(&mut self, __k: &::core::primitive::str) -> miniserde::Result<&mut dyn miniserde::de::Visitor> {
-                    self.__key_map.key(__k)
-                }
-
-                fn finish(&mut self) -> miniserde::Result<()> {
-                    self.__key_map.finish()?;
-                    *self.__out = ::core::option::Option::Some(self.__key_map.__create_instance()?);
-                    ::core::result::Result::Ok(())
-                }
-            }
-        };
+        #expanded
     })
 }
 
@@ -461,7 +250,6 @@ pub fn derive_enum(input: &DeriveInput, enumeration: &DataEnum) -> Result<TokenS
     }
 
     let ident = &input.ident;
-
     let var_idents = enumeration
         .variants
         .iter()
@@ -479,32 +267,30 @@ pub fn derive_enum(input: &DeriveInput, enumeration: &DataEnum) -> Result<TokenS
         .map(attr::name_of_variant)
         .collect::<Result<Vec<_>>>()?;
 
-    Ok(quote! {
-        #[allow(deprecated, non_upper_case_globals)]
-        const _: () = {
-            #[repr(C)]
-            struct __Visitor {
-                __out: ::core::option::Option<#ident>,
-            }
-
-            impl miniserde::Deserialize for #ident {
-                fn begin(__out: &mut ::core::option::Option<Self>) -> &mut dyn miniserde::de::Visitor {
-                    unsafe {
-                        &mut *::core::ptr::addr_of_mut!(*__out).cast::<__Visitor>()
-                    }
-                }
-            }
-
-            impl miniserde::de::Visitor for __Visitor {
-                fn string(&mut self, s: &::core::primitive::str) -> miniserde::Result<()> {
-                    let value = match s {
-                        #( #names => #ident::#var_idents, )*
-                        _ => return ::core::result::Result::Err(miniserde::Error),
-                    };
-                    self.__out = ::core::option::Option::Some(value);
-                    ::core::result::Result::Ok(())
-                }
-            }
-        };
-    })
+    let mut reserved = vec![ident.to_string()];
+    for var in &var_idents {
+        reserved.push(var.to_string());
+    }
+    let plan = Plan {
+        ident: ident.clone(),
+        generics: input.generics.clone(),
+        bounded_where: empty_where(),
+        static_where: empty_where(),
+        krate: parse_quote!(midiserde),
+        direction: Direction::Deserialize,
+        allow_deprecated: true,
+        reserved,
+        body: Body::Enum(EnumPlan {
+            variants: var_idents
+                .into_iter()
+                .zip(names)
+                .map(|(ident, wire)| VariantPlan {
+                    ident: ident.clone(),
+                    wire,
+                })
+                .collect(),
+            unknown: EnumUnknown::Reject,
+        }),
+    };
+    Ok(midi_codegen_core::emit(&plan))
 }

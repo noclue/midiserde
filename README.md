@@ -30,6 +30,35 @@ The `macros` feature is enabled by default, providing `Deserialize` and `Seriali
 
 For runnable examples, run `cargo run -p midiserde_examples --example <name>` with: `rename`, `defaults`, `flatten`, `skip`, `skip_serializing_if`, `custom_with`, `base64`, `chrono`, `jiff`, `time`, `two_stage`, `stream_axum`, `stream_reqwest`, `stream_memory`, `blocking_ureq`, `blocking_tiny_http`.
 
+## Writing a generator?
+
+Three ways to get `Serialize` and `Deserialize`:
+
+- Handwrite a dozen types and `#[derive]` them.
+- Your generator already knows the fields. Enable `midiserde`'s `codegen` feature in `build.rs` and write the impls to `OUT_DIR`.
+- Or run that generator offline and check the Rust into the SDK. Downstream crates then depend only on `midiserde` with the default features off.
+
+```toml
+[dependencies]
+midiserde = { version = "0.2.0", default-features = false }
+
+[build-dependencies]
+midiserde = { version = "0.2.0", default-features = false, features = ["codegen"] }
+```
+
+```rust
+// build.rs
+use midiserde::codegen::{Field, Object};
+```
+
+Use Cargo's feature resolver 2 or later so the build script's `codegen` feature stays off the runtime crate. That is the default for edition 2021 packages; a virtual workspace must set `resolver = "2"`.
+
+The `codegen` feature depends on exactly `prettyplease` 0.3.0, so Cargo cannot resolve it together with a crate that needs a newer 0.3 release. The [codegen README](codegen/README.md#formatter-version) explains why and what to do.
+
+Host tools that should not compile the runtime can depend on [`midiserde_codegen`](https://docs.rs/midiserde_codegen) directly.
+
+Already generating Rust structs? Generate the JSON implementations in the same pass. The job-queue demo under `codegen-tests/offline` ships a client, changes the server, and shows what still parses.
+
 ## Usage
 
 ### Derive macros
@@ -49,6 +78,8 @@ let config = Config { name: "api".into(), port: 8080 };
 let j = json::to_string(&config);
 let parsed: Config = json::from_str(&j)?;
 ```
+
+Derives name the crate `midiserde`. If you rename the dependency, for example `mini = { package = "midiserde", .. }`, add `extern crate mini as midiserde;` at the crate root.
 
 ### Customization options
 
@@ -108,10 +139,52 @@ let value: miniserde::json::Value = json::from_str(r#"{"name": "Rex", "breed": "
 let dog: Dog = from_value(&value)?;
 
 // Serialize to Value for inspection or further processing
-let value = to_value(&dog);
+let value = to_value(&dog)?;
 ```
 
 Useful for extra-field capture, polymorphic buffers, and conditional deserialization.
+
+### `transcode`
+
+`transcode` converts a borrowed `Serialize` source into an owned `Deserialize` target by feeding serialization events directly to the target visitor. It does not build JSON text or a `Value` tree. The caller selects the target:
+
+```rust
+use midiserde::{json, protocol, transcode, Deserialize, Serialize};
+
+#[derive(Deserialize, Serialize)]
+struct Base {
+    kind: String,
+    #[mini(flatten)]
+    extra: std::collections::BTreeMap<String, json::Value>,
+}
+
+#[derive(Deserialize, Serialize)]
+struct InvalidClient {
+    kind: String,
+    challenge: String,
+}
+
+fn details(error: &Base) -> protocol::Result<InvalidClient> {
+    if error.kind != "invalid_client" {
+        return Err(protocol::Error);
+    }
+    transcode(error)
+}
+```
+
+This is structural conversion, not a cast. Success means only that the target accepted the emitted events, so check a discriminator first.
+
+More than 128 nested containers is an error, including inside captured or ignored extras, so a value that `json::from_str` accepted can still fail here. The limit is 128 today. A later release may raise it. Callers must not rely on deeper data being rejected.
+
+`from_value` and `to_value` have the same limit.
+
+`protocol::Error` carries no detail, so a caller cannot tell a depth rejection from a missing field or a type mismatch.
+
+Keys are forwarded in source order. Duplicates are neither collapsed nor merged. A derived source emits both keys when its flattened map repeats a declared field. A generated source omits captured keys that match a declared field. A derived target keeps the last value. A generated target rejects a repeated declared key through `transcode` and text, but accepts the tree's collapsed value. Derived → generated can therefore fail here and succeed through the tree.
+
+Numbers follow protocol events. miniserde's JSON text writer emits `null` for non-finite floats, so `NaN` into `Option<f64>` gives `Some(NaN)` here and `None` through text. Finite floats arrive bit for bit, while miniserde 0.1.46's text round trip can change them: `1.4000000000000001` reads back as `1.4`.
+
+A release measurement on `aarch64-apple-darwin` with rustc 1.100.1, converting a prebuilt source into the same target, found `transcode` faster than both `json::to_string` → `json::from_str` and `to_value` → `from_value` on a flat DTO, a base error with nested extras converted to a typed child, a 1,000-entry `BTreeMap<String, String>`, and a `Vec` of 1,000 objects. Direct conversion also used no more allocation operations, requested bytes, or peak live bytes than either other path. The string map gained least over text, about 1.2×, because most of that work is copying keys and values. The base-to-child case was about 1.4× over text.
 
 ### Built-in `with` modules
 
@@ -224,6 +297,7 @@ respond_json(request, 200, &value, Framing::Sized)?;
 | Feature | Default | Description |
 |---------|---------|-------------|
 | `macros` | yes | Enable `Deserialize` and `Serialize` derive macros |
+| `codegen` | - | Re-export `midiserde_codegen` as `midiserde::codegen` for build scripts and offline generators |
 | `base64` | - | `midiserde::with::base64` for `Vec<u8>` |
 | `jiff` | - | `with::jiff::{rfc3339, timestamp, signed_duration}`. Requires Rust 1.85. Time zone data is not included. |
 | `time` | - | `with::time::{rfc3339, timestamp, duration}`. Requires Rust 1.88. |
@@ -232,7 +306,7 @@ respond_json(request, 200, &value, Framing::Sized)?;
 | `blocking` | - | Streaming JSON through `std::io::Read`. Requires Rust 1.78. Supports `wasm32`. |
 | `ureq` | - | `blocking::ureq` helpers for a ureq request body. Requires Rust 1.85. Does not support `wasm32`. |
 | `tiny_http` | - | `blocking::tiny_http` helpers for a tiny_http response. Requires Rust 1.78. Does not support `wasm32`. |
-| `full` | - | All optional features except `stream`, `ureq` and `tiny_http` (handy for tests). Includes `blocking`. |
+| `full` | - | All wasm-compatible runtime features, including `blocking`. Handy for tests. Host-side `codegen` stays off, as do `stream`, `ureq` and `tiny_http`. |
 
 The `stream`, `ureq` and `tiny_http` features do not build on any `wasm32` target. `blocking` does. If your crate also targets `wasm32`, enable `stream`, `ureq` or `tiny_http` only in a target-specific dependency table. This needs Cargo's feature resolver 2 or later (the default for edition 2021 packages; a virtual workspace must set `resolver = "2"`):
 

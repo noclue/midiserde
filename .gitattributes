@@ -1,0 +1,3 @@
+# Tests compare checked-in generated files byte for byte. Without this, Git on
+# Windows checks them out with CRLF.
+* text=auto eol=lf

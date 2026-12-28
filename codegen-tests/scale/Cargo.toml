@@ -1,0 +1,14 @@
+[workspace]
+
+[package]
+name = "midiserde-codegen-scale"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "A small generated schema plus a wide omitted-field struct."
+
+[dependencies]
+midiserde = { path = "../../midiserde", version = "0.2.0", default-features = false }
+
+[build-dependencies]
+midiserde_codegen = { path = "../../codegen", version = "0.2.0" }

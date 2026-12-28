@@ -124,6 +124,11 @@ pub enum Framing {
 /// drops that reader unread when the response has a length. The response
 /// borrows `value`, so the caller can move `request` into `respond` afterwards.
 ///
+/// `T: Sized` for the same reason as [`JsonReader::new`]: the reader stores
+/// `&dyn Serialize`. A caller holding `s: &str`, a slice or `&dyn Serialize`
+/// passes `json_response(request, &s, framing)`. [`respond_json`] accepts
+/// `T: ?Sized`.
+///
 /// For status 1xx, 204 and 304 use `Response::empty` instead. The caller sets
 /// the status after this returns. With [`Framing::Chunked`], tiny_http then
 /// buffers the whole JSON for 1xx and 204, discards it, and sends a
@@ -202,6 +207,13 @@ pub fn respond_json<T: Serialize + ?Sized>(
 /// ignore `q=0`, skip names other than `identity` and `chunked`, and take the
 /// first remaining name in descending `q` order. `sort_by` is stable, so equal
 /// `q` values keep their original order.
+///
+/// Any `q=NaN` counts as identity. `"NaN".parse::<f32>()` succeeds, and NaN has
+/// no order: `slice::sort_by` can panic on a long header, and tiny_http's choice
+/// for a short one is arbitrary. A sized body is safe whichever it picks.
+/// tiny_http 0.12 panics on such a long header too, but only that request's
+/// thread unwinds. A panic here first would drop the unanswered `Request`,
+/// panic again in its `Drop`, and abort the process.
 fn te_requests_identity(headers: &[::tiny_http::Header]) -> bool {
     let Some(value) = headers
         .iter()
@@ -228,12 +240,10 @@ fn te_requests_identity(headers: &[::tiny_http::Header]) -> bool {
             Some((name, q))
         })
         .collect();
-    parsed.sort_by(|left, right| {
-        right
-            .1
-            .partial_cmp(&left.1)
-            .unwrap_or(std::cmp::Ordering::Equal)
-    });
+    if parsed.iter().any(|(_, q)| q.is_nan()) {
+        return true;
+    }
+    parsed.sort_by(|left, right| right.1.total_cmp(&left.1));
     for (name, q) in parsed {
         if q <= 0.0 {
             continue;
@@ -275,4 +285,36 @@ fn assemble<'v>(
 fn content_type() -> ::tiny_http::Header {
     ::tiny_http::Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..])
         .expect("Content-Type: application/json is valid")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::te_requests_identity;
+
+    fn te(value: &str) -> ::tiny_http::Header {
+        ::tiny_http::Header::from_bytes(&b"TE"[..], value.as_bytes()).expect("TE header")
+    }
+
+    #[test]
+    fn nan_q_is_identity_and_infinite_q_sorts_first() {
+        assert!(te_requests_identity(&[te("identity;q=NaN")]));
+        assert!(te_requests_identity(&[te("chunked;q=NaN")]));
+        assert!(te_requests_identity(&[te("identity;q=NaN, chunked;q=2")]));
+        assert!(te_requests_identity(&[te("identity;q=inf")]));
+        assert!(te_requests_identity(&[te("chunked, identity;q=inf")]));
+        assert!(te_requests_identity(&[te("chunked;q=2.0, identity;q=inf")]));
+        assert!(!te_requests_identity(&[te("identity, chunked;q=inf")]));
+
+        // Alternating valid q and NaN. 21 items is enough for driftsort to
+        // panic when NaN is ordered with `partial_cmp`.
+        let mut parts = Vec::new();
+        for i in 0..21 {
+            match i % 3 {
+                0 => parts.push("identity;q=1.0"),
+                1 => parts.push("gzip;q=NaN"),
+                _ => parts.push("chunked;q=0.5"),
+            }
+        }
+        assert!(te_requests_identity(&[te(&parts.join(","))]));
+    }
 }

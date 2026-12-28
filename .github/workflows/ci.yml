@@ -49,6 +49,11 @@ jobs:
           for example in midiserde_examples/examples/*.rs; do
             cargo run -p midiserde_examples --example "$(basename "$example" .rs)"
           done
+      - name: Codegen quick start
+        shell: bash
+        run: |
+          cargo test --manifest-path codegen-tests/build-script/Cargo.toml
+          cargo test --manifest-path codegen-tests/renamed/Cargo.toml
 
   features:
     name: feature combinations
@@ -65,7 +70,7 @@ jobs:
       # Only the library: most integration tests need `macros`.
       - name: Each feature builds alone
         run: |
-          for feature in "" macros base64 chrono jiff time stream blocking ureq tiny_http; do
+          for feature in "" macros codegen base64 chrono jiff time stream blocking ureq tiny_http; do
             echo "::group::features: ${feature:-none}"
             cargo clippy -p midiserde --no-default-features --features "$feature" -- -D warnings
             echo "::endgroup::"
@@ -78,8 +83,32 @@ jobs:
             echo "::endgroup::"
           done
       # `full` leaves out the features that do not support wasm32.
+      - name: Default and full omit the generator
+        shell: bash
+        run: |
+          set -euo pipefail
+          check_omits_generator() {
+            label=$1
+            shift
+            tree=$(cargo tree -p midiserde "$@" -e normal)
+            for banned in midiserde_codegen prettyplease; do
+              if grep -q "$banned" <<<"$tree"; then
+                echo "feature set '$label' pulled $banned"
+                echo "$tree"
+                exit 1
+              fi
+            done
+          }
+          check_omits_generator default
+          check_omits_generator full --features full
+          cargo check -p midiserde --no-default-features --features codegen
       - name: wasm32
         run: cargo check -p midiserde --target wasm32-unknown-unknown --no-default-features --features full
+      - name: Transcode without default features
+        run: |
+          cargo test -p midiserde --no-default-features --lib --test transcode_stack
+          cargo test -p midiserde --no-default-features --release --test transcode_stack
+          cargo bench -p midiserde --bench transcode --no-run
 
   # The minimum Rust versions in the README feature table. Library only: the
   # dev-dependencies need newer versions.
@@ -137,6 +166,372 @@ jobs:
       - uses: taiki-e/install-action@cargo-deny
       - run: cargo deny --all-features check
 
+  codegen:
+    name: codegen fixtures
+    if: github.server_url == 'https://github.com'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - name: Reference, generator, apps, and scale
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --manifest-path designs/codegen-reference/Cargo.toml
+          cargo test --manifest-path designs/codegen-reference/Cargo.toml --features derive-baseline
+          cargo test --manifest-path codegen-tests/oracle/Cargo.toml
+          cargo run --manifest-path codegen-tests/offline/generator/Cargo.toml -- --check
+          cargo test --manifest-path codegen-tests/offline/generator/Cargo.toml
+          cargo test --manifest-path codegen-tests/offline/app/Cargo.toml
+          cargo test --manifest-path codegen-tests/offline/app-next/Cargo.toml
+          cargo test --manifest-path codegen-tests/interop/Cargo.toml
+          cargo test --manifest-path codegen-tests/scale/Cargo.toml
+          cargo check --manifest-path codegen-tests/build-script/Cargo.toml --target wasm32-unknown-unknown
+          ALLOC_REPORT="$RUNNER_TEMP/alloc-report.json" cargo run --release --manifest-path codegen-tests/alloc/Cargo.toml
+      - name: Fixture fmt and clippy
+        shell: bash
+        run: |
+          set -euo pipefail
+          for manifest in \
+            codegen-tests/build-script/Cargo.toml \
+            codegen-tests/renamed/Cargo.toml \
+            codegen-tests/oracle/Cargo.toml \
+            codegen-tests/offline/generator/Cargo.toml \
+            codegen-tests/offline/sdk/Cargo.toml \
+            codegen-tests/offline/sdk-next/Cargo.toml \
+            codegen-tests/offline/app/Cargo.toml \
+            codegen-tests/offline/app-next/Cargo.toml \
+            codegen-tests/interop/Cargo.toml \
+            codegen-tests/scale/Cargo.toml \
+            codegen-tests/alloc/Cargo.toml
+          do
+            case "$manifest" in
+              codegen-tests/offline/sdk/Cargo.toml|codegen-tests/offline/sdk-next/Cargo.toml|codegen-tests/oracle/Cargo.toml|codegen-tests/interop/Cargo.toml)
+                dir=$(dirname "$manifest")
+                (cd "$dir" && cargo fmt -- --check src/lib.rs)
+                ;;
+              *)
+                cargo fmt --manifest-path "$manifest" --check
+                ;;
+            esac
+            cargo clippy --manifest-path "$manifest" --all-targets -- -D warnings
+          done
+      - name: Upload allocation report
+        uses: actions/upload-artifact@v4
+        with:
+          name: alloc-report
+          path: ${{ runner.temp }}/alloc-report.json
+      - name: Lint an inlined SDK copy
+        shell: bash
+        env:
+          SCRATCH: ${{ runner.temp }}/sdk-inlined
+          RUNTIME: ${{ github.workspace }}/midiserde
+        run: |
+          set -euo pipefail
+          rm -rf "$SCRATCH"
+          cp -R codegen-tests/offline/sdk "$SCRATCH"
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          root = Path(os.environ["SCRATCH"])
+          src = root / "src"
+          lib = (src / "lib.rs").read_text()
+          types = (src / "generated" / "types.rs").read_text()
+          impls = (src / "generated" / "impls.rs").read_text()
+          lib = lib.replace('include!("generated/types.rs");', types)
+          lib = lib.replace('include!("generated/impls.rs");', impls)
+          (src / "lib.rs").write_text(lib)
+          manifest = root / "Cargo.toml"
+          text = manifest.read_text().replace("../../../midiserde", os.environ["RUNTIME"])
+          manifest.write_text(text)
+          PY
+          cargo clippy --manifest-path "$SCRATCH/Cargo.toml" --all-targets -- -D warnings
+
+  codegen-alloc:
+    name: codegen allocation
+    if: github.server_url == 'https://github.com'
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Compare allocations on the pinned Apple Silicon runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          ALLOC_REPORT="$RUNNER_TEMP/alloc-report.json" \
+            ALLOC_BASELINE=codegen-tests/alloc/baseline.json \
+            ALLOC_REQUIRE_MATCH=1 \
+            cargo run --release --manifest-path codegen-tests/alloc/Cargo.toml
+      - name: Upload allocation report
+        uses: actions/upload-artifact@v4
+        with:
+          name: alloc-report-macos
+          path: ${{ runner.temp }}/alloc-report.json
+
+  codegen-weekly:
+    name: codegen weekly
+    if: github.server_url == 'https://github.com' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: miri
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo miri setup
+      - name: Miri on the generated oracle
+        run: cargo miri test --manifest-path codegen-tests/oracle/Cargo.toml
+      - name: Miri on the generated oracle with tree borrows
+        env:
+          MIRIFLAGS: -Zmiri-tree-borrows
+        run: cargo miri test --manifest-path codegen-tests/oracle/Cargo.toml
+      - name: Latest compatible target dependencies
+        run: |
+          set -euo pipefail
+          cargo update --manifest-path codegen-tests/oracle/Cargo.toml
+          cargo test --manifest-path codegen-tests/oracle/Cargo.toml
+      - name: Package rehearsal
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os, tarfile, tomllib, subprocess, pathlib, json, shutil, tempfile
+
+          root = pathlib.Path(os.environ.get("GITHUB_WORKSPACE", ".")).resolve()
+          target_dir = pathlib.Path(os.environ.get("CARGO_TARGET_DIR", root / "target"))
+          packaged = target_dir / "package"
+          workspace = tomllib.loads((root / "Cargo.toml").read_text())
+          version = workspace["workspace"]["package"]["version"]
+          core_req = workspace["workspace"]["dependencies"]["midi-codegen-core"]["version"]
+          internal_req = workspace["workspace"]["dependencies"]["midi-internal"]["version"]
+          codegen_req = workspace["workspace"]["dependencies"]["midiserde_codegen"]["version"]
+
+          def package(name, patches=()):
+              cmd = ["cargo", "package", "-p", name, "--allow-dirty", "--no-verify"]
+              for crate, path in patches:
+                  cmd.extend(["--config", f"patch.crates-io.{crate}.path='{path}'"])
+              subprocess.check_call(cmd)
+
+          def unpack(name):
+              crate = packaged / f"{name}-{version}.crate"
+              dest = packaged / f"{name}-{version}"
+              if dest.exists():
+                  shutil.rmtree(dest)
+              with tarfile.open(crate, "r:gz") as archive:
+                  archive.extractall(packaged)
+              return dest
+
+          def dependency_paths(manifest):
+              found = []
+              tables = [manifest.get(key, {}) for key in ("dependencies", "dev-dependencies", "build-dependencies")]
+              for target in manifest.get("target", {}).values():
+                  tables.extend(target.get(key, {}) for key in ("dependencies", "dev-dependencies", "build-dependencies"))
+              for table in tables:
+                  for dep in table.values():
+                      if isinstance(dep, dict) and "path" in dep:
+                          found.append(dep)
+              return found
+
+          # Later crates cannot be packaged until earlier ones resolve. Patch the
+          # already packaged candidates so this rehearsal can run before publish.
+          package("midi-codegen-core")
+          core = unpack("midi-codegen-core")
+          package("midi-internal", [("midi-codegen-core", core)])
+          package("midiserde_codegen", [("midi-codegen-core", core)])
+          internal_dir = unpack("midi-internal")
+          codegen_dir = unpack("midiserde_codegen")
+          package(
+              "midiserde",
+              [
+                  ("midi-codegen-core", core),
+                  ("midi-internal", internal_dir),
+                  ("midiserde_codegen", codegen_dir),
+              ],
+          )
+          runtime_dir = unpack("midiserde")
+
+          unpacked = {
+              "midi-codegen-core": core,
+              "midi-internal": internal_dir,
+              "midiserde_codegen": codegen_dir,
+              "midiserde": runtime_dir,
+          }
+          for name, dest in unpacked.items():
+              manifest = tomllib.loads((dest / "Cargo.toml").read_text())
+              package_meta = manifest["package"]
+              assert package_meta["name"] == name
+              assert package_meta["version"] == version
+              assert "workspace" not in manifest
+              assert "workspace" not in json.dumps(package_meta)
+              assert dependency_paths(manifest) == []
+
+          internal = tomllib.loads((internal_dir / "Cargo.toml").read_text())
+          codegen = tomllib.loads((codegen_dir / "Cargo.toml").read_text())
+          runtime = tomllib.loads((runtime_dir / "Cargo.toml").read_text())
+          assert internal["dependencies"]["midi-codegen-core"]["version"] == core_req
+          assert codegen["dependencies"]["midi-codegen-core"]["version"] == core_req
+          assert runtime["dependencies"]["midi-internal"]["version"] == internal_req
+          assert runtime["dependencies"]["midiserde_codegen"]["version"] == codegen_req
+          assert runtime["dependencies"]["midi-internal"]["optional"] is True
+          assert runtime["dependencies"]["midiserde_codegen"]["optional"] is True
+
+          registry = pathlib.Path(tempfile.mkdtemp(prefix="midiserde-registry-"))
+          patches = []
+          candidates = {}
+          for name, path in unpacked.items():
+              target = registry / f"{name}-{version}"
+              shutil.copytree(path, target)
+              candidates[name] = target.resolve()
+              patches.append(f'{name} = {{ path = "{target}" }}')
+
+          consumer = pathlib.Path(tempfile.mkdtemp(prefix="midiserde-packaged-"))
+          (consumer / "src").mkdir()
+          (consumer / "Cargo.toml").write_text(
+              '[package]\nname = "packaged-row"\nversion = "0.1.0"\nedition = "2021"\n\n'
+              f'[dependencies]\nmidiserde = {{ version = "={version}", default-features = false }}\n\n'
+              f'[build-dependencies]\nmidiserde = {{ version = "={version}", default-features = false, features = ["codegen"] }}\n\n'
+              "[patch.crates-io]\n" + "\n".join(patches) + "\n"
+          )
+          (consumer / "build.rs").write_text((root / "codegen-tests/build-script/build.rs").read_text())
+          (consumer / "schema.txt").write_text("rowId\n")
+          (consumer / "src" / "lib.rs").write_text((root / "codegen-tests/build-script/src/lib.rs").read_text())
+          subprocess.check_call(["cargo", "test", "--manifest-path", str(consumer / "Cargo.toml")])
+          def assert_candidates(manifest_path, required):
+              metadata = json.loads(
+                  subprocess.check_output(
+                      ["cargo", "metadata", "--format-version", "1", "--manifest-path", str(manifest_path)],
+                      text=True,
+                  )
+              )
+              resolved = {
+                  pkg["name"]: pkg
+                  for pkg in metadata["packages"]
+                  if pkg["name"] in candidates
+              }
+              for name in required:
+                  assert name in resolved, resolved
+              for name, pkg in resolved.items():
+                  manifest = pathlib.Path(pkg["manifest_path"]).resolve()
+                  assert manifest.parent == candidates[name], (name, manifest)
+                  assert pkg["version"] == version
+
+          assert_candidates(
+              consumer / "Cargo.toml",
+              ("midiserde", "midiserde_codegen", "midi-codegen-core"),
+          )
+
+          derived = pathlib.Path(tempfile.mkdtemp(prefix="midiserde-packaged-macros-"))
+          (derived / "src").mkdir()
+          (derived / "Cargo.toml").write_text(
+              '[package]\nname = "packaged-derive"\nversion = "0.1.0"\nedition = "2021"\n\n'
+              f'[dependencies]\nmidiserde = "={version}"\n\n'
+              "[patch.crates-io]\n" + "\n".join(patches) + "\n"
+          )
+          (derived / "src" / "lib.rs").write_text(
+              "use midiserde::{json, Deserialize, Serialize};\n\n"
+              "#[derive(Deserialize, Serialize)]\n"
+              "pub struct Derived {\n    pub id: u64,\n}\n\n"
+              "pub fn round_trip(id: u64) -> u64 {\n"
+              "    let value = Derived { id };\n"
+              "    let raw = json::to_string(&value);\n"
+              "    json::from_str::<Derived>(&raw).unwrap().id\n"
+              "}\n\n"
+              "#[test]\n"
+              "fn derived_round_trip() {\n"
+              "    assert_eq!(round_trip(7), 7);\n"
+              "}\n"
+          )
+          subprocess.check_call(["cargo", "test", "--manifest-path", str(derived / "Cargo.toml")])
+          assert_candidates(
+              derived / "Cargo.toml",
+              ("midiserde", "midi-internal", "midi-codegen-core"),
+          )
+          PY
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.71"
+      - name: Host library on Rust 1.71
+        run: |
+          set -euo pipefail
+          scratch="${RUNNER_TEMP}/msrv-codegen"
+          rm -rf "$scratch"
+          mkdir -p "$scratch"
+          cp -R codegen "$scratch/codegen"
+          cp -R codegen-core "$scratch/codegen-core"
+          python3 - <<'PY'
+          from pathlib import Path
+          import os, tomllib
+          root = Path(".")
+          scratch = Path(os.environ["SCRATCH"])
+          workspace = tomllib.loads((root / "Cargo.toml").read_text())
+          package = workspace["workspace"]["package"]
+          core = workspace["workspace"]["dependencies"]["midi-codegen-core"]
+          codegen = scratch / "codegen" / "Cargo.toml"
+          text = codegen.read_text()
+          codegen.write_text(text[: text.index("[dev-dependencies]")])
+
+          def toml_value(value):
+              if isinstance(value, list):
+                  return "[" + ", ".join(f'"{item}"' for item in value) + "]"
+              return f'"{value}"'
+
+          (scratch / "Cargo.toml").write_text(
+              "[workspace]\nmembers = [\"codegen\", \"codegen-core\"]\nresolver = \"2\"\n\n"
+              "[workspace.package]\n"
+              + "".join(f"{key} = {toml_value(value)}\n" for key, value in package.items())
+              + "\n[workspace.dependencies]\n"
+              + f'midi-codegen-core = {{ path = "{core["path"]}", version = "{core["version"]}" }}\n'
+          )
+          PY
+          cargo +1.71 check --manifest-path "$scratch/Cargo.toml"
+        env:
+          SCRATCH: ${{ runner.temp }}/msrv-codegen
+      - name: Facade on Rust 1.71
+        run: |
+          set -euo pipefail
+          scratch="${RUNNER_TEMP}/msrv-facade"
+          rm -rf "$scratch"
+          mkdir -p "$scratch"
+          cp -R midiserde "$scratch/midiserde"
+          cp -R derive "$scratch/derive"
+          cp -R codegen "$scratch/codegen"
+          cp -R codegen-core "$scratch/codegen-core"
+          python3 - <<'PY'
+          from pathlib import Path
+          import os, tomllib
+          root = Path(".")
+          scratch = Path(os.environ["SCRATCH"])
+          workspace = tomllib.loads((root / "Cargo.toml").read_text())
+          package = workspace["workspace"]["package"]
+          deps = workspace["workspace"]["dependencies"]
+
+          def toml_value(value):
+              if isinstance(value, list):
+                  return "[" + ", ".join(f'"{item}"' for item in value) + "]"
+              return f'"{value}"'
+
+          (scratch / "Cargo.toml").write_text(
+              "[workspace]\nmembers = [\"midiserde\", \"derive\", \"codegen\", \"codegen-core\"]\nresolver = \"2\"\n\n"
+              "[workspace.package]\n"
+              + "".join(f"{key} = {toml_value(value)}\n" for key, value in package.items())
+              + "\n[workspace.dependencies]\n"
+              + "".join(
+                  f'{name} = {{ path = "{entry["path"]}", version = "{entry["version"]}" }}\n'
+                  for name, entry in deps.items()
+              )
+          )
+          PY
+          cargo +1.71 check --manifest-path "$scratch/Cargo.toml" -p midiserde --no-default-features --features codegen
+        env:
+          SCRATCH: ${{ runner.temp }}/msrv-facade
+
   # Miri checks the serializer's `unsafe` code for undefined behavior under
   # both aliasing models.
   miri:
@@ -164,3 +559,8 @@ jobs:
       # The `stream::` filter also matches `json_stream::`.
       - run: >-
           cargo miri test -p midiserde --features stream,blocking,macros,base64 --lib -- stream:: blocking::
+      # The `with` adapters' pointer cast and the derives' `make_place!`.
+      - run: >-
+          cargo miri test -p midiserde --features macros,base64,chrono,jiff,time
+          --test base64 --test chrono --test jiff --test time
+          --test custom_with --test generics --test flatten

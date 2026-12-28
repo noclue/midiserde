@@ -1,0 +1,30 @@
+[package]
+name = "midiserde_codegen"
+version.workspace = true
+edition.workspace = true
+rust-version = "1.71"
+authors.workspace = true
+license.workspace = true
+description = "Generate JSON implementations for Rust types from a build script or an offline code generator."
+readme = "README.md"
+repository.workspace = true
+documentation = "https://docs.rs/midiserde_codegen"
+keywords = ["json", "codegen", "miniserde", "build"]
+categories = ["development-tools::build-utils", "encoding"]
+# These tests need files from the rest of the repository.
+exclude = ["tests/"]
+
+[dependencies]
+midi-codegen-core.workspace = true
+syn = { version = "3", features = ["full"] }
+quote = "1"
+proc-macro2 = "1"
+# Exact: 0.3.2 needs edition 2024, which Rust 1.71 cannot read. Output would also
+# change under checked-in files.
+prettyplease = "=0.3.0"
+
+[dev-dependencies]
+midiserde = { path = "../midiserde", default-features = false }
+syn = { version = "3", features = ["full", "visit"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

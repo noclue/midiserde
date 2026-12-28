@@ -39,7 +39,7 @@ fn flatten_capture_roundtrip() {
         .into_iter()
         .collect(),
     };
-    let value = to_value(&original);
+    let value = to_value(&original).unwrap();
     let restored: UserWithExtra = from_value(&value).unwrap();
     assert_eq!(original.id, restored.id);
     assert_eq!(original.username, restored.username);
@@ -119,7 +119,7 @@ fn flatten_combination_roundtrip() {
         .into_iter()
         .collect(),
     };
-    let value = to_value(&original);
+    let value = to_value(&original).unwrap();
     let restored: UsersWithExtra = from_value(&value).unwrap();
     assert_eq!(original.users, restored.users);
     assert_eq!(original.pagination.limit, restored.pagination.limit);
@@ -140,7 +140,7 @@ fn flatten_factor_out_roundtrip() {
             total: 25,
         },
     };
-    let value = to_value(&original);
+    let value = to_value(&original).unwrap();
     let restored: UsersPaginated = from_value(&value).unwrap();
     assert_eq!(original.users, restored.users);
     assert_eq!(original.pagination.limit, restored.pagination.limit);
@@ -193,7 +193,7 @@ fn flatten_multi_struct_roundtrip() {
             version: 7,
         },
     };
-    let value = to_value(&original);
+    let value = to_value(&original).unwrap();
     let restored: FullResponse = from_value(&value).unwrap();
     assert_eq!(original.id, restored.id);
     assert_eq!(original.pagination, restored.pagination);
@@ -247,7 +247,7 @@ fn flatten_multi_struct_plus_map_roundtrip() {
         .into_iter()
         .collect(),
     };
-    let value = to_value(&original);
+    let value = to_value(&original).unwrap();
     let restored: FullResponseWithExtra = from_value(&value).unwrap();
     assert_eq!(original.id, restored.id);
     assert_eq!(original.pagination, restored.pagination);
@@ -277,6 +277,28 @@ fn flatten_map_repeated_key_keeps_last_value() {
     assert_eq!(v.extra["a"], 3);
     let v: TypedExtraBTree = json::from_str(r#"{"a":1,"id":1,"a":3}"#).unwrap();
     assert_eq!(v.extra, [("a".to_owned(), 3)].into_iter().collect());
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+struct MapBeforeStruct {
+    #[mini(flatten)]
+    extras: std::collections::BTreeMap<String, miniserde::json::Value>,
+    #[mini(flatten)]
+    inner: InnerId,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+struct InnerId {
+    id: u64,
+}
+
+#[test]
+fn flattened_map_does_not_steal_a_later_struct_field() {
+    let value: MapBeforeStruct = json::from_str(r#"{"id":1,"other":2}"#).unwrap();
+    assert_eq!(value.inner.id, 1);
+    assert_eq!(value.extras.len(), 1);
+    assert!(value.extras.contains_key("other"));
+    assert_eq!(json::to_string(&value), r#"{"other":2,"id":1}"#);
 }
 
 #[test]

@@ -1,0 +1,14 @@
+[workspace]
+
+[package]
+name = "midiserde-alloc-compare"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Count heap operations for derived and generated JSON."
+
+[dependencies]
+midiserde = { path = "../../midiserde", version = "0.2.0", default-features = false, features = ["macros"] }
+
+[build-dependencies]
+midiserde_codegen = { path = "../../codegen", version = "0.2.0" }

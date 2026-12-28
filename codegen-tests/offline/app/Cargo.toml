@@ -1,0 +1,12 @@
+[workspace]
+
+[package]
+name = "job-app"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Monday's application. It reads Friday's JSON without being regenerated."
+
+[dependencies]
+job-sdk = { path = "../sdk" }
+midiserde = { path = "../../../midiserde", version = "0.2.0", default-features = false }

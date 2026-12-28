@@ -74,10 +74,10 @@ fn main() -> miniserde::Result<()> {
     println!("  extra keys: {:?}", w.extra.keys().collect::<Vec<_>>());
 
     println!("\n=== Round-trip ===\n");
-    let back = to_value(&r);
+    let back = to_value(&r)?;
     let restored: UsersResponse = from_value(&back)?;
     println!("  UsersResponse round-trip OK: users={:?}", restored.users);
-    let back2 = to_value(&w);
+    let back2 = to_value(&w)?;
     let restored2: UsersWithExtra = from_value(&back2)?;
     println!(
         "  UsersWithExtra round-trip OK: users={:?}, extra={:?}",
