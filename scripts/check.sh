@@ -20,4 +20,5 @@ cargo test -p midiserde --features ureq,macros,base64
 cargo test -p midiserde --features tiny_http,macros,base64
 cargo check -p midiserde --target wasm32-unknown-unknown --no-default-features --features blocking
 cargo +nightly miri test -p midiserde --features stream,blocking,macros,base64 --lib -- stream:: blocking::
+cargo +nightly miri test -p midiserde --features macros,base64,chrono,jiff,time --test base64 --test chrono --test jiff --test time --test custom_with --test generics --test flatten
 cargo clippy --workspace --all-features --all-targets -- -D warnings

@@ -7,35 +7,37 @@ use std::process::Command;
 fn monday_and_friday_copies_build_alone() {
     let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let runtime = repo.join("midiserde").canonicalize().unwrap();
-    for (sdk, app, sdk_pkg, app_pkg) in [
-        ("sdk", "app", "job-sdk", "job-app"),
-        ("sdk-next", "app-next", "job-sdk-next", "job-app-next"),
+    for (sdks, app, allowed) in [
+        (
+            &["sdk"][..],
+            "app",
+            &["job-app", "job-sdk", "midiserde"][..],
+        ),
+        (
+            &["sdk-next", "sdk"][..],
+            "app-next",
+            &["job-app-next", "job-sdk-next", "job-sdk", "midiserde"][..],
+        ),
     ] {
         let scratch =
-            std::env::temp_dir().join(format!("midiserde-rehearse-{sdk}-{}", std::process::id()));
+            std::env::temp_dir().join(format!("midiserde-rehearse-{app}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&scratch);
-        copy_sdk(
-            &repo.join("codegen-tests/offline").join(sdk),
-            &scratch.join("sdk"),
-        );
+        for sdk in sdks {
+            copy_sdk(
+                &repo.join("codegen-tests/offline").join(sdk),
+                &scratch.join(sdk),
+            );
+            rewrite_runtime_path(&scratch.join(sdk).join("Cargo.toml"), &runtime);
+        }
         copy_app(
             &repo.join("codegen-tests/offline").join(app),
-            &scratch.join("app"),
+            &scratch.join(app),
         );
-        for manifest in ["sdk/Cargo.toml", "app/Cargo.toml"] {
-            let path = scratch.join(manifest);
-            let text = fs::read_to_string(&path).unwrap();
-            let text = text
-                .replace("../../../midiserde", &toml_path(&runtime))
-                .replace("../sdk-next", "../sdk");
-            fs::write(path, text).unwrap();
-        }
+        let app_manifest = scratch.join(app).join("Cargo.toml");
+        rewrite_runtime_path(&app_manifest, &runtime);
+
         let target = scratch.join("target");
-        let status = cargo(
-            &scratch.join("app/Cargo.toml"),
-            &target,
-            &["test", "--offline"],
-        );
+        let status = cargo(&app_manifest, &target, &["test", "--offline"]);
         assert!(
             status.status.success(),
             "{app} copy failed\n{}{}",
@@ -43,7 +45,7 @@ fn monday_and_friday_copies_build_alone() {
             String::from_utf8_lossy(&status.stderr)
         );
         let tree = cargo(
-            &scratch.join("app/Cargo.toml"),
+            &app_manifest,
             &target,
             &["tree", "-e", "normal,build", "--offline"],
         );
@@ -67,7 +69,7 @@ fn monday_and_friday_copies_build_alone() {
         assert!(tree_text.contains("midiserde "), "{tree_text}");
 
         let metadata = cargo(
-            &scratch.join("app/Cargo.toml"),
+            &app_manifest,
             &target,
             &["metadata", "--format-version", "1", "--offline"],
         );
@@ -89,7 +91,6 @@ fn monday_and_friday_copies_build_alone() {
                 "{app} metadata contains {banned}"
             );
         }
-        let allowed = [app_pkg, sdk_pkg, "midiserde"];
         for pkg in packages.iter().filter(|pkg| pkg.local) {
             assert!(
                 allowed.contains(&pkg.name.as_str()),
@@ -99,12 +100,20 @@ fn monday_and_friday_copies_build_alone() {
         }
         for required in allowed {
             assert!(
-                packages.iter().any(|pkg| pkg.local && pkg.name == required),
+                packages
+                    .iter()
+                    .any(|pkg| pkg.local && pkg.name == *required),
                 "{app} metadata is missing local package {required}"
             );
         }
         let _ = fs::remove_dir_all(&scratch);
     }
+}
+
+fn rewrite_runtime_path(manifest: &Path, runtime: &Path) {
+    let text = fs::read_to_string(manifest).unwrap();
+    let text = text.replace("../../../midiserde", &toml_path(runtime));
+    fs::write(manifest, text).unwrap();
 }
 
 fn cargo(manifest: &Path, target: &Path, args: &[&str]) -> std::process::Output {

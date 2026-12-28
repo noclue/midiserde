@@ -43,20 +43,21 @@ midiserde = {{ path = "{}", default-features = false }}
     fs::write(
         src.join("lib.rs"),
         format!(
-            "#![deny(warnings)]\n#![forbid(unsafe_code)]\n\
+            "#![no_implicit_prelude]\n#![deny(warnings)]\n#![forbid(unsafe_code)]\n\
+             extern crate midiserde;\n\
              #[allow(non_upper_case_globals)]\n\
-             const probe: usize = 0;\n\
+             const probe: ::core::primitive::usize = 0;\n\
              struct Unit;\n\
-             struct Wide {{ f0: u64, f1: u64, f2: u64, f3: u64, f4: u64, f5: u64, f6: u64, f7: u64, f8: u64 }}\n\
-             struct Paren {{ id: u64 }}\n\
+             struct Wide {{ f0: ::core::primitive::u64, f1: ::core::primitive::u64, f2: ::core::primitive::u64, f3: ::core::primitive::u64, f4: ::core::primitive::u64, f5: ::core::primitive::u64, f6: ::core::primitive::u64, f7: ::core::primitive::u64, f8: ::core::primitive::u64 }}\n\
+             struct Paren {{ id: ::core::primitive::u64 }}\n\
              {}\n{}\n\
              pub fn linked() {{\n\
-                 assert_eq!(probe, 0);\n\
+                 if probe != 0 {{ ::core::panic!(\"probe\"); }}\n\
                  let _ = Unit;\n\
                  let wide: Wide = midiserde::json::from_str(\"{{\\\"f0\\\":0,\\\"f1\\\":1,\\\"f2\\\":2,\\\"f3\\\":3,\\\"f4\\\":4,\\\"f5\\\":5,\\\"f6\\\":6,\\\"f7\\\":7,\\\"f8\\\":8}}\").unwrap();\n\
-                 assert_eq!(wide.f8, 8);\n\
+                 if wide.f8 != 8 {{ ::core::panic!(\"wide\"); }}\n\
                  let paren: Paren = midiserde::json::from_str(\"{{\\\"id\\\":7}}\").unwrap();\n\
-                 assert_eq!(midiserde::json::to_string(&paren), \"{{\\\"id\\\":7}}\");\n\
+                 if midiserde::json::to_string(&paren).as_str() != \"{{\\\"id\\\":7}}\" {{ ::core::panic!(\"paren\"); }}\n\
              }}\n\
              #[cfg(test)]\n\
              mod tests {{\n\

@@ -129,30 +129,25 @@ pub fn emit(plan: &Plan, body: &StructPlan) -> TokenStream {
         .map(|(_, fname)| quote! { self.#fname.finish()?; })
         .collect();
 
-    let inst_direct: Vec<_> = direct
-        .iter()
-        .map(|field| {
-            let name = &field.ident;
-            let missing = &field.de.as_ref().expect("direct field").missing;
-            match missing {
-                crate::plan::Missing::OrElse(expr) => {
-                    quote! { let #name = self.#name.take().unwrap_or_else(#expr); }
-                }
-                crate::plan::Missing::Error => {
-                    quote! { let #name = self.#name.take().ok_or(#err)?; }
-                }
-                _ => unreachable!("derive missing policy"),
+    // Built inside the struct literal: a `let` named after a field breaks when
+    // that name is a constant or variant in scope, such as `None`.
+    let inst_direct = direct.iter().map(|field| {
+        let name = &field.ident;
+        let missing = &field.de.as_ref().expect("direct field").missing;
+        match missing {
+            crate::plan::Missing::OrElse(expr) => {
+                quote! { #name: self.#name.take().unwrap_or_else(#expr), }
             }
-        })
-        .collect();
-    let inst_flat: Vec<_> = flat_fields
-        .iter()
-        .map(|(field, fname)| {
-            let name = &field.ident;
-            quote! { let #name = self.#fname.build()?; }
-        })
-        .collect();
-    let all_names: Vec<_> = body.fields.iter().map(|field| &field.ident).collect();
+            crate::plan::Missing::Error => {
+                quote! { #name: self.#name.take().ok_or(#err)?, }
+            }
+            _ => unreachable!("derive missing policy"),
+        }
+    });
+    let inst_flat = flat_fields.iter().map(|(field, fname)| {
+        let name = &field.ident;
+        quote! { #name: self.#fname.build()?, }
+    });
 
     let direct_lits: Vec<_> = direct
         .iter()
@@ -204,10 +199,9 @@ pub fn emit(plan: &Plan, body: &StructPlan) -> TokenStream {
             }
 
             fn #create(&mut self) -> #result<#ident #ty_generics> {
-                #(#inst_direct)*
-                #(#inst_flat)*
                 ::core::result::Result::Ok(#ident {
-                    #(#all_names,)*
+                    #(#inst_direct)*
+                    #(#inst_flat)*
                 })
             }
         }
@@ -275,5 +269,5 @@ pub fn emit(plan: &Plan, body: &StructPlan) -> TokenStream {
         }
     };
 
-    const_item(plan.allow_deprecated, false, body_tokens)
+    const_item(plan, body_tokens)
 }

@@ -142,7 +142,7 @@ This is structural conversion, not a cast. Success means only that the target ac
 
 More than 128 nested containers is an error, including inside captured or ignored extras, so a value that `json::from_str` accepted can still fail here. The limit is 128 today. A later release may raise it. Callers must not rely on deeper data being rejected.
 
-`to_value` and `from_value` are not a fallback for deep data: they recurse without a check and can overflow the stack.
+`from_value` has the same limit. `to_value` cannot return an error, so it accepts 1024 nested containers and panics above that. For data of unknown depth, use `transcode::<Value>`.
 
 `protocol::Error` carries no detail, so a caller cannot tell a depth rejection from a missing field or a type mismatch.
 

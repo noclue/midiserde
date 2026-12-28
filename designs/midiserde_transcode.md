@@ -29,7 +29,7 @@ The base serializer emits the captured `challenge` as an ordinary member. The ch
 `protocol::Error` carries no detail, so a caller cannot tell a depth rejection from a missing field. The rustdoc and guide must state:
 
 - more than 128 nested containers is an error, including inside captured or ignored extras, so a value that `json::from_str` accepted can still fail here;
-- `to_value`/`from_value` are not a fallback for deep data (section 3);
+- `from_value` has the same limit and `to_value` panics above 1024 (section 3);
 - success does not prove the type, so check the tag first;
 - the error does not say which of these happened.
 
@@ -67,7 +67,7 @@ The `&str` passed to `key()` is valid only for that call. The `de::Map` signatur
 
 ### Observable differences from other paths
 
-- **Depth:** more than 128 nested containers is an error. The other paths enforce no limit. miniserde's text reader and writer keep their stacks on the heap, so they accept deeper input. `to_value` and `from_value` recurse without a check and can overflow the stack, so the docs must not suggest them as a fallback for deep data.
+- **Depth:** more than 128 nested containers is an error. `from_value` runs on the same `drive`, so it has the same limit. `to_value` returns a plain `Value` and cannot report an error, so it accepts 1024 and then panics, as its docs say. miniserde's text reader and writer keep their stacks on the heap, so they accept deeper input.
 - **Order and duplicates:** forward every key in source order, as the text path does. `to_value` sorts object keys and collapses duplicates; `transcode` does neither. The two frontends differ here:
   - A derived source emits both keys when its flattened map repeats a declared field. A generated source omits captured keys that match a declared field.
   - A derived target keeps the last value on all three paths. A generated target rejects a repeated declared key through `transcode` and text, but accepts the tree's collapsed value.

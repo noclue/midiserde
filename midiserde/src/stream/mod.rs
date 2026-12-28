@@ -218,6 +218,11 @@ pub const DEFAULT_BUFFER_SIZE: usize = 32 * 1024;
 pub const MAX_DEFAULT_WORKER_COUNT: usize = 4;
 
 /// Failure while streaming a JSON body.
+///
+/// [`Error::source`](std::error::Error::source) is `None`. For
+/// [`LengthMismatch`](Self::LengthMismatch), [`Display`](fmt::Display) already
+/// forwards to the inner struct, and a source link would repeat that text.
+/// Match the variant to recover the [`LengthMismatch`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum StreamError {

@@ -344,6 +344,63 @@ fn parenthesized_field_types_are_stripped() {
 }
 
 #[test]
+fn array_length_attributes_are_rejected() {
+    let err = Object::new("Row")
+        .field(Field::required("x", "[u8; #[allow(dead_code)] 4]"))
+        .build()
+        .unwrap_err();
+    assert_eq!(err.iter().next().unwrap().code, "MCG005");
+}
+
+#[test]
+fn invalid_field_types_are_rejected() {
+    for bad in [
+        "[u8; 9999999999999999999999999999999999999999]",
+        "u64<>",
+        "u64::<>",
+        "Option<crate>",
+        "Vec<self>",
+        "try",
+        "crate",
+        "self",
+        "super",
+    ] {
+        let err = Object::new("Row")
+            .field(Field::required("x", bad))
+            .build()
+            .unwrap_err();
+        assert_eq!(err.iter().next().unwrap().code, "MCG005", "{bad}");
+    }
+    for good in [
+        "crate::Row",
+        "self::super::Row",
+        "super::super::Row",
+        "gen::Row",
+        "r#try",
+    ] {
+        let built = Object::new("Row").field(Field::required("x", good)).build();
+        assert!(built.is_ok(), "{good}");
+    }
+}
+
+#[test]
+fn adapter_paths_reject_keywords_and_allow_super_chains() {
+    for path in ["try", "::try", "super::try", "Self::foo"] {
+        let err = Object::new("Row")
+            .field(Field::required("id", "u64").with(path))
+            .build()
+            .unwrap_err();
+        assert_eq!(err.iter().next().unwrap().code, "MCG006", "{path}");
+    }
+    for path in ["super::super::codec", "gen::codec", "r#try"] {
+        let built = Object::new("Row")
+            .field(Field::required("id", "u64").with(path))
+            .build();
+        assert!(built.is_ok(), "{path}");
+    }
+}
+
+#[test]
 fn invalid_adapter_paths_are_rejected() {
     for path in [
         "abc::crate::x",
@@ -373,5 +430,24 @@ fn wide_enum_serialization_stays_exhaustive() {
     assert!(!src.as_str().contains("unreachable"));
     for index in 0..9 {
         assert!(src.as_str().contains(&format!("Status::V{index}")));
+    }
+}
+
+#[test]
+fn naming_lints_are_allowed_only_for_names_that_need_it() {
+    for (name, needs_allow) in [
+        ("id", false),
+        ("_row_2", false),
+        ("r#type", false),
+        ("rowId", true),
+        ("a__b", true),
+    ] {
+        let code = Object::new("Row")
+            .field(Field::required(name, "u64"))
+            .build()
+            .unwrap();
+        let expected = "#[allow(non_snake_case)]\nconst _";
+        assert_eq!(code.as_str().contains(expected), needs_allow, "{name}");
+        assert_eq!(code.as_str().contains("#[allow"), needs_allow, "{name}");
     }
 }

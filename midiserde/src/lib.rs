@@ -26,6 +26,9 @@
 //!   off, as do `stream`, `ureq` and `tiny_http`.
 
 #![cfg_attr(docsrs, feature(doc_cfg))]
+// Exceptions: `json_stream` and `with::wire`. Test modules use `make_place!`,
+// which expands to `unsafe`.
+#![cfg_attr(not(test), deny(unsafe_code))]
 
 #[cfg(test)]
 extern crate self as midiserde;
@@ -104,6 +107,7 @@ compile_error!(
 );
 
 #[cfg(any(feature = "stream", feature = "blocking"))]
+#[allow(unsafe_code)]
 mod json_stream;
 
 #[cfg(feature = "blocking")]

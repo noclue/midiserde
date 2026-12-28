@@ -208,13 +208,14 @@ impl Read for JsonReader<'_> {
                 self.status = Status::Finished;
                 return Ok(n);
             }
-            if produced > expected || (produced == expected && !finished) {
-                let actual = if produced == expected {
-                    expected + 1
-                } else {
-                    produced
+            // `limit` is clamped to the remaining declared length, so
+            // `produced` cannot exceed `expected`. A longer second pass is
+            // found exactly at `expected` with the serializer unfinished.
+            if produced == expected && !finished {
+                let mismatch = LengthMismatch {
+                    expected,
+                    actual: expected + 1,
                 };
-                let mismatch = LengthMismatch { expected, actual };
                 self.status = Status::Failed(mismatch.clone());
                 return Err(invalid_data(mismatch));
             }

@@ -18,4 +18,4 @@ repository = "https://github.com/noclue/midiserde"
 [workspace.dependencies]
 midi-internal = { path = "derive", version = "=0.1.4" }
 midiserde_codegen = { path = "codegen", version = "=0.1.4" }
-midi-codegen-core = { path = "codegen-core", version = "0.1.4" }
+midi-codegen-core = { path = "codegen-core", version = "=0.1.4" }

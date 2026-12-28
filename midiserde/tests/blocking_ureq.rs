@@ -2,7 +2,7 @@
 //! in the blocking-streaming design.
 #![cfg(feature = "ureq")]
 
-use std::io::{self, ErrorKind, Read};
+use std::io::{self, ErrorKind};
 use std::net::TcpListener;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -204,90 +204,6 @@ fn sized_length_change_is_invalid_data_and_a_short_body() {
         "peer saw a complete body: {request:?}"
     );
     server.join().unwrap();
-}
-
-/// A reader that yields one byte and then `Ok(0)` while `hold` is set.
-///
-/// ureq 3.6.0, sized mode: `send_body` keeps calling `read` until
-/// `can_proceed()`, and `Ok(0)` does not make it proceed. The loop spins.
-struct EarlyEof {
-    calls: Arc<AtomicUsize>,
-    hold: Arc<AtomicBool>,
-}
-
-impl Read for EarlyEof {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        let call = self.calls.fetch_add(1, Ordering::SeqCst);
-        if buf.is_empty() {
-            return Ok(0);
-        }
-        if call == 0 {
-            buf[0] = b'x';
-            return Ok(1);
-        }
-        if self.hold.load(Ordering::SeqCst) {
-            return Ok(0);
-        }
-        Err(io::Error::new(ErrorKind::BrokenPipe, "stop the probe"))
-    }
-}
-
-#[test]
-fn ureq_sized_send_spins_when_the_reader_ends_before_content_length() {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let addr = listener.local_addr().unwrap();
-    let sink = thread::spawn(move || {
-        let (mut stream, _) = listener.accept().unwrap();
-        let mut buf = [0u8; 1024];
-        let _ = stream.set_read_timeout(Some(Duration::from_millis(200)));
-        loop {
-            match stream.read(&mut buf) {
-                Ok(0) => break,
-                Ok(_) => {}
-                Err(err)
-                    if err.kind() == ErrorKind::TimedOut || err.kind() == ErrorKind::WouldBlock => {
-                }
-                Err(_) => break,
-            }
-        }
-    });
-
-    let calls = Arc::new(AtomicUsize::new(0));
-    let hold = Arc::new(AtomicBool::new(true));
-    let calls_probe = Arc::clone(&calls);
-    let hold_probe = Arc::clone(&hold);
-    let url = url_for(addr);
-    let worker = thread::spawn(move || {
-        let mut body = EarlyEof {
-            calls: calls_probe,
-            hold: hold_probe,
-        };
-        agent()
-            .post(url)
-            .header("content-type", "application/json")
-            .header("content-length", "100")
-            .send(ureq::SendBody::from_reader(&mut body))
-            .map(|_| ())
-            .map_err(|err| err.to_string())
-    });
-
-    let started = Instant::now();
-    while started.elapsed() < Duration::from_millis(200) && calls.load(Ordering::SeqCst) < 1_000 {
-        thread::sleep(Duration::from_millis(10));
-    }
-    let spun = calls.load(Ordering::SeqCst) >= 1_000;
-    hold.store(false, Ordering::SeqCst);
-    let result = worker.join().unwrap();
-    sink.join().unwrap();
-    assert!(
-        spun,
-        "ureq returned before spinning on early EOF ({calls:?} reads): {result:?}"
-    );
-    // The probe then returns an error so the thread can finish. ureq surfaces it.
-    assert!(
-        result.is_err(),
-        "expected the probe's error, got {result:?}"
-    );
 }
 
 fn serve_follow_up_get(listener: TcpListener) {

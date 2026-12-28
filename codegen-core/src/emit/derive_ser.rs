@@ -126,7 +126,7 @@ pub fn emit(plan: &Plan, body: &StructPlan) -> TokenStream {
         }
     };
 
-    const_item(plan.allow_deprecated, true, body_tokens)
+    const_item(plan, body_tokens)
 }
 
 fn plain_next(

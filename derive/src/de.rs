@@ -166,6 +166,9 @@ pub fn derive_struct(input: &DeriveInput, fields: &FieldsNamed) -> Result<TokenS
         if let Some(path) = &field.with {
             midi_codegen_core::reserve_path(path, &mut reserved);
         }
+        if let Some(DefaultKind::Custom(path)) = &field.default {
+            midi_codegen_core::reserve_path(path, &mut reserved);
+        }
         let de = if field.flatten {
             None
         } else {

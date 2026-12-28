@@ -1,9 +1,9 @@
 //! Fresh identifiers that do not collide with the caller's names.
 
-use proc_macro2::Span;
-use quote::format_ident;
+use proc_macro2::{Span, TokenStream, TokenTree};
+use quote::{format_ident, ToTokens};
 use std::collections::HashSet;
-use syn::{GenericParam, Generics, Ident, Path, Type};
+use syn::{Generics, Ident, Path, Type};
 
 pub struct NameGen {
     forbidden: HashSet<String>,
@@ -51,7 +51,11 @@ impl NameGen {
 }
 
 fn normalize(name: &str) -> String {
-    rust_identity(name)
+    if let Some(rest) = name.strip_prefix('\'') {
+        format!("'{}", rust_identity(rest))
+    } else {
+        rust_identity(name)
+    }
 }
 
 /// Rust identifier identity: strip a raw prefix, then Unicode NFC.
@@ -64,54 +68,30 @@ pub fn rust_identity(name: &str) -> String {
 }
 
 pub fn reserve_generics(generics: &Generics, out: &mut Vec<String>) {
-    for param in &generics.params {
-        match param {
-            GenericParam::Type(param) => out.push(param.ident.to_string()),
-            GenericParam::Lifetime(param) => out.push(param.lifetime.to_string()),
-            GenericParam::Const(param) => out.push(param.ident.to_string()),
-        }
-    }
+    reserve_tokens(generics.to_token_stream(), out);
+    // `Generics` does not print its `where` clause.
+    reserve_tokens(generics.where_clause.to_token_stream(), out);
 }
 
 pub fn reserve_type(ty: &Type, out: &mut Vec<String>) {
-    match ty {
-        Type::Path(path) => {
-            if let Some(qself) = &path.qself {
-                reserve_type(&qself.ty, out);
-            }
-            reserve_path(&path.path, out);
-        }
-        Type::Reference(ty) => reserve_type(&ty.elem, out),
-        Type::Ptr(ty) => reserve_type(&ty.elem, out),
-        Type::Slice(ty) => reserve_type(&ty.elem, out),
-        Type::Array(ty) => reserve_type(&ty.elem, out),
-        Type::Tuple(ty) => {
-            for elem in &ty.elems {
-                reserve_type(elem, out);
-            }
-        }
-        Type::Paren(ty) => reserve_type(&ty.elem, out),
-        Type::Group(ty) => reserve_type(&ty.elem, out),
-        Type::TraitObject(ty) => {
-            for bound in &ty.bounds {
-                if let syn::TypeParamBound::Trait(bound) = bound {
-                    reserve_path(&bound.path, out);
-                }
-            }
-        }
-        _ => {}
-    }
+    reserve_tokens(ty.to_token_stream(), out);
 }
 
 pub fn reserve_path(path: &Path, out: &mut Vec<String>) {
-    for segment in &path.segments {
-        out.push(segment.ident.to_string());
-        if let syn::PathArguments::AngleBracketed(args) = &segment.arguments {
-            for arg in &args.args {
-                if let syn::GenericArgument::Type(ty) = arg {
-                    reserve_type(ty, out);
-                }
-            }
+    reserve_tokens(path.to_token_stream(), out);
+}
+
+/// Reserve every identifier and lifetime in `tokens`. Keywords and associated
+/// type names are reserved too, which costs nothing.
+fn reserve_tokens(tokens: TokenStream, out: &mut Vec<String>) {
+    let mut lifetime = false;
+    for token in tokens {
+        match &token {
+            TokenTree::Ident(ident) if lifetime => out.push(format!("'{ident}")),
+            TokenTree::Ident(ident) => out.push(ident.to_string()),
+            TokenTree::Group(group) => reserve_tokens(group.stream(), out),
+            TokenTree::Punct(_) | TokenTree::Literal(_) => {}
         }
+        lifetime = matches!(&token, TokenTree::Punct(punct) if punct.as_char() == '\'');
     }
 }

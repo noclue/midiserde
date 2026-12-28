@@ -104,6 +104,11 @@ pub(crate) struct SerializerState<'a> {
     spill: Spill,
 }
 
+// After a panic in `Serialize`, this state must not be reused. `drive` takes
+// `phase` with `mem::replace(..., Phase::Done)`, so a panic can leave `Done`
+// with a non-empty stack. `JsonReader` poisons itself before filling, and the
+// stream worker drops the state when the producer unwinds.
+
 impl<'a> SerializerState<'a> {
     pub(crate) fn new(value: &'a dyn Serialize) -> Self {
         Self {

@@ -33,11 +33,13 @@ pub(crate) fn parse_field_type(src: &str) -> Option<Type> {
 
 fn type_ok(ty: &Type) -> bool {
     match ty {
-        Type::Path(path) => path_type_ok(path),
-        Type::Tuple(tuple) => tuple.elems.iter().all(type_ok),
-        Type::Paren(paren) => type_ok(&paren.elem),
+        Type::Path(path) => path.attrs.is_empty() && path_type_ok(path),
+        Type::Tuple(tuple) => tuple.attrs.is_empty() && tuple.elems.iter().all(type_ok),
+        Type::Paren(paren) => paren.attrs.is_empty() && type_ok(&paren.elem),
         Type::Group(group) => type_ok(&group.elem),
-        Type::Array(array) => type_ok(&array.elem) && array_len_ok(&array.len),
+        Type::Array(array) => {
+            array.attrs.is_empty() && type_ok(&array.elem) && array_len_ok(&array.len)
+        }
         _ => false,
     }
 }
@@ -73,104 +75,83 @@ fn strip_type(ty: Type) -> Type {
 }
 
 fn path_type_ok(path: &TypePath) -> bool {
-    if path.qself.is_some() || path.path.segments.is_empty() {
+    if path.qself.is_some() || !path_names_ok(&path.path) {
         return false;
     }
     let last = path.path.segments.len() - 1;
-    for (index, segment) in path.path.segments.iter().enumerate() {
-        if segment.ident == "Self" {
-            return false;
-        }
-        match &segment.arguments {
-            PathArguments::None => {}
+    path.path
+        .segments
+        .iter()
+        .enumerate()
+        .all(|(index, segment)| match &segment.arguments {
+            PathArguments::None => true,
             PathArguments::AngleBracketed(args) if index == last => {
-                if !args.args.iter().all(|arg| match arg {
-                    GenericArgument::Type(ty) => type_ok(ty),
-                    _ => false,
-                }) {
-                    return false;
-                }
+                !args.args.is_empty()
+                    && args.args.iter().all(|arg| match arg {
+                        GenericArgument::Type(ty) => type_ok(ty),
+                        _ => false,
+                    })
             }
-            _ => return false,
-        }
-    }
-    true
+            _ => false,
+        })
+}
+
+/// `crate` or `self` first, then any number of `super`, then ordinary names.
+/// The last segment is an ordinary name. An absolute path has no keywords.
+///
+/// syn rejects the other keywords, except `try`. It accepts `gen`, which is an
+/// ordinary name before edition 2024.
+fn path_names_ok(path: &syn::Path) -> bool {
+    let count = path.segments.len();
+    let mut super_ok = path.leading_colon.is_none();
+    count > 0
+        && path.segments.iter().enumerate().all(|(index, segment)| {
+            let name = rust_identity(&segment.ident.to_string());
+            let ok = match name.as_str() {
+                "crate" | "self" => super_ok && index == 0 && count > 1,
+                "super" => super_ok && index + 1 < count,
+                "Self" | "_" => false,
+                _ => segment.ident != "try",
+            };
+            super_ok = super_ok && matches!(name.as_str(), "self" | "super");
+            ok
+        })
 }
 
 fn array_len_ok(expr: &Expr) -> bool {
     match expr {
-        Expr::Lit(lit) => match &lit.lit {
-            Lit::Int(int) => {
-                let raw = int.to_string();
-                let digits = raw.replace('_', "");
-                int.suffix().is_empty()
-                    && !digits.is_empty()
-                    && digits.bytes().all(|b| b.is_ascii_digit())
+        Expr::Lit(lit) => {
+            if !lit.attrs.is_empty() {
+                return false;
             }
-            _ => false,
-        },
-        Expr::Group(group) => array_len_ok(&group.expr),
+            match &lit.lit {
+                Lit::Int(int) => {
+                    let raw = int.to_string();
+                    let digits = raw.replace('_', "");
+                    int.suffix().is_empty()
+                        && !digits.is_empty()
+                        && digits.bytes().all(|b| b.is_ascii_digit())
+                        && int.base10_parse::<usize>().is_ok()
+                }
+                _ => false,
+            }
+        }
+        Expr::Group(group) => group.attrs.is_empty() && array_len_ok(&group.expr),
         _ => false,
     }
 }
 
 /// Absolute crate path: `::midiserde`, `::midi`.
 pub(crate) fn parse_crate_path(src: &str) -> Option<syn::Path> {
-    let path = syn::parse_str::<syn::Path>(src).ok()?;
-    if path.leading_colon.is_none() || path.segments.is_empty() {
-        return None;
-    }
-    path.segments
-        .iter()
-        .all(|segment| {
-            let name = rust_identity(&segment.ident.to_string());
-            !matches!(name.as_str(), "Self" | "self" | "super" | "crate" | "_")
-                && matches!(segment.arguments, PathArguments::None)
-        })
-        .then_some(path)
+    parse_module_path(src).filter(|path| path.leading_colon.is_some())
 }
 
 /// Adapter module path. Relative, `crate::`, `self::`, `super::`, or absolute.
 pub(crate) fn parse_module_path(src: &str) -> Option<syn::Path> {
     let path = syn::parse_str::<syn::Path>(src).ok()?;
-    if path.segments.is_empty() {
-        return None;
-    }
-    module_segments(&path).then_some(path)
-}
-
-fn module_segments(path: &syn::Path) -> bool {
-    let mut segments = path.segments.iter();
-    let Some(first) = segments.next() else {
-        return false;
-    };
-    if !plain_segment(first) {
-        return false;
-    }
-    let first_name = rust_identity(&first.ident.to_string());
-    if path.leading_colon.is_some() {
-        if keyword_segment(&first_name) {
-            return false;
-        }
-    } else if reserved_name(&first_name)
-        && !(keyword_segment(&first_name) && path.segments.len() > 1)
-    {
-        return false;
-    }
-    segments.all(|segment| {
-        let name = rust_identity(&segment.ident.to_string());
-        plain_segment(segment) && !keyword_segment(&name) && name != "_"
-    })
-}
-
-fn plain_segment(segment: &syn::PathSegment) -> bool {
-    segment.ident != "Self" && matches!(segment.arguments, PathArguments::None)
-}
-
-fn keyword_segment(name: &str) -> bool {
-    matches!(name, "Self" | "self" | "super" | "crate")
-}
-
-fn reserved_name(name: &str) -> bool {
-    matches!(name, "Self" | "self" | "super" | "crate" | "_")
+    let plain = path
+        .segments
+        .iter()
+        .all(|segment| matches!(segment.arguments, PathArguments::None));
+    (plain && path_names_ok(&path)).then_some(path)
 }

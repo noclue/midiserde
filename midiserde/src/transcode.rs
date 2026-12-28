@@ -11,7 +11,7 @@ use crate::{Deserialize, Serialize};
 
 /// Nested maps and sequences allowed at once. Private: a later release may
 /// raise this. Callers must not rely on deeper data being rejected.
-const MAX_DEPTH: usize = 128;
+pub(crate) const MAX_DEPTH: usize = 128;
 
 /// Convert a borrowed [`Serialize`] source into an owned [`Deserialize`] target.
 ///
@@ -35,9 +35,8 @@ const MAX_DEPTH: usize = 128;
 /// would be a breaking change. Callers must not rely on deeper data being
 /// rejected.
 ///
-/// [`to_value`](crate::to_value) and [`from_value`](crate::from_value) are not
-/// a fallback for deep data: they recurse without a check and can overflow the
-/// stack.
+/// [`from_value`](crate::from_value) has the same limit.
+/// [`to_value`](crate::to_value) panics above 1024.
 ///
 /// Success does not prove the type, so check the tag first.
 /// [`protocol::Error`](Error) carries no detail, so a caller cannot tell a
@@ -83,7 +82,11 @@ pub fn transcode<T: Deserialize>(source: &dyn Serialize) -> Result<T> {
 /// Drive `source` into `target`. Recursive; `depth_left` is the remaining
 /// container budget. Nothing outside this function may depend on it being
 /// recursive.
-fn drive(source: ser::Fragment<'_>, target: &mut dyn de::Visitor, depth_left: usize) -> Result<()> {
+pub(crate) fn drive(
+    source: ser::Fragment<'_>,
+    target: &mut dyn de::Visitor,
+    depth_left: usize,
+) -> Result<()> {
     match source {
         ser::Fragment::Null => target.null(),
         ser::Fragment::Bool(b) => target.boolean(b),

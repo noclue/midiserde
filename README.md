@@ -53,7 +53,7 @@ use midiserde::codegen::{Field, Object};
 
 Use Cargo's feature resolver 2 or later so the build script's `codegen` feature stays off the runtime crate. That is the default for edition 2021 packages; a virtual workspace must set `resolver = "2"`.
 
-Host tools that should not compile the runtime can depend on [`midiserde_codegen`](codegen/README.md) directly.
+Host tools that should not compile the runtime can depend on [`midiserde_codegen`](https://docs.rs/midiserde_codegen) directly.
 
 Already generating Rust structs? Generate the JSON implementations in the same pass. The job-queue demo under `codegen-tests/offline` ships a client, changes the server, and shows what still parses.
 
@@ -172,7 +172,7 @@ This is structural conversion, not a cast. Success means only that the target ac
 
 More than 128 nested containers is an error, including inside captured or ignored extras, so a value that `json::from_str` accepted can still fail here. The limit is 128 today. A later release may raise it. Callers must not rely on deeper data being rejected.
 
-`to_value` and `from_value` are not a fallback for deep data: they recurse without a check and can overflow the stack.
+`from_value` has the same limit. `to_value` cannot return an error, so it accepts 1024 nested containers and panics above that. For data of unknown depth, use `transcode::<Value>`.
 
 `protocol::Error` carries no detail, so a caller cannot tell a depth rejection from a missing field or a type mismatch.
 

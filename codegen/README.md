@@ -70,6 +70,10 @@ midiserde_codegen = "0.1.4"
 use midiserde_codegen::{Field, Object};
 ```
 
+## Formatter version
+
+`midiserde_codegen` depends on exactly `prettyplease` 0.3.0. Generated files stay byte-identical, and the builder keeps working on Rust 1.71, which cannot read prettyplease 0.3.2. Cargo cannot resolve it together with another crate that needs a newer 0.3 release. If that happens, move the generator into its own package outside that workspace.
+
 ## When not to use it
 
 If you handwrite a dozen types, keep `#[derive]`. If you need Serde's format ecosystem, this is not a replacement. If you only need to print `#[derive]`, measure before adding a generator dependency.

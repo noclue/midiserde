@@ -8,7 +8,7 @@ const _: () = {
             "queued" => State::Queued,
             "done" => State::Done,
             "paused" => State::Paused,
-            _ => State::Other(midiserde_text.to_owned()),
+            _ => State::Other(::std::borrow::ToOwned::to_owned(midiserde_text)),
         }
     }
     impl ::midiserde::Deserialize for State {
@@ -265,7 +265,7 @@ const _: () = {
                     let (_, midiserde_slot1) = self
                         .midiserde_pending
                         .insert((
-                            midiserde_key.to_owned(),
+                            ::std::borrow::ToOwned::to_owned(midiserde_key),
                             ::core::option::Option::None,
                         ));
                     ::core::result::Result::Ok(
@@ -388,7 +388,9 @@ const _: () = {
                     return self.midiserde_steps(midiserde_index);
                 }
             }
-            for (midiserde_k1, midiserde_v) in self.midiserde_extra.by_ref() {
+            for (midiserde_k1, midiserde_v) in ::core::iter::Iterator::by_ref(
+                &mut self.midiserde_extra,
+            ) {
                 if !midiserde_reserved(midiserde_k1) {
                     return ::core::option::Option::Some((
                         ::std::borrow::Cow::Borrowed(midiserde_k1),

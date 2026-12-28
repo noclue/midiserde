@@ -559,3 +559,8 @@ jobs:
       # The `stream::` filter also matches `json_stream::`.
       - run: >-
           cargo miri test -p midiserde --features stream,blocking,macros,base64 --lib -- stream:: blocking::
+      # The `with` adapters' pointer cast and the derives' `make_place!`.
+      - run: >-
+          cargo miri test -p midiserde --features macros,base64,chrono,jiff,time
+          --test base64 --test chrono --test jiff --test time
+          --test custom_with --test generics --test flatten

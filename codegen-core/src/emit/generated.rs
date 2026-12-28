@@ -31,7 +31,7 @@ pub fn emit(plan: &Plan, body: &StructPlan) -> TokenStream {
     if plan.direction.serialize() {
         items.extend(emit_ser(plan, body, &rt, &mut names));
     }
-    const_item(false, false, items)
+    const_item(plan, items)
 }
 
 fn emit_de(plan: &Plan, body: &StructPlan, rt: &Rt, names: &mut NameGen) -> TokenStream {
@@ -443,7 +443,7 @@ fn key_methods(
     quote! {
         fn #slot_fn(#key: &::core::primitive::str) -> ::core::option::Option<::core::primitive::usize> {
             const KEYS: &[( &::core::primitive::str, ::core::primitive::usize)] = &[#(#table),*];
-            match KEYS.binary_search_by(|#probe| #probe.0.cmp(#key)) {
+            match KEYS.binary_search_by(|#probe| ::core::cmp::Ord::cmp(#probe.0, #key)) {
                 ::core::result::Result::Ok(ref #at) => {
                     ::core::option::Option::Some(KEYS[*#at].1)
                 }
@@ -512,7 +512,7 @@ fn unknown_expr(
             quote! {
                 {
                     let (_, #slot) = self.#pending.insert((
-                        #key.to_owned(),
+                        ::std::borrow::ToOwned::to_owned(#key),
                         ::core::option::Option::None,
                     ));
                     ::core::result::Result::Ok(#de_trait::begin(#slot))
@@ -542,7 +542,7 @@ fn unknown_arm(
             quote! {
                 _ => {
                     let (_, #slot) = self.#pending.insert((
-                        #key.to_owned(),
+                        ::std::borrow::ToOwned::to_owned(#key),
                         ::core::option::Option::None,
                     ));
                     ::core::result::Result::Ok(#de_trait::begin(#slot))
@@ -566,12 +566,9 @@ fn emit_ser(plan: &Plan, body: &StructPlan, rt: &Rt, names: &mut NameGen) -> Tok
         .iter()
         .filter(|field| field.ser.is_some())
         .collect();
-    let needs_data = visible.iter().any(|field| {
-        matches!(
-            field.ser,
-            Some(SerPlan::Always | SerPlan::Optional { .. } | SerPlan::SkipIf(_))
-        )
-    });
+    let needs_data = visible
+        .iter()
+        .any(|field| matches!(field.ser, Some(SerPlan::Always | SerPlan::Optional { .. })));
     let data = needs_data.then(|| names.fresh("midiserde_data"));
 
     let mut wrapper_defs = Vec::new();
@@ -678,7 +675,7 @@ fn emit_ser(plan: &Plan, body: &StructPlan, rt: &Rt, names: &mut NameGen) -> Tok
             let extra_key = names.fresh("midiserde_k");
             let extra_value = names.fresh("midiserde_v");
             quote! {
-                for (#extra_key, #extra_value) in self.#iter.by_ref() {
+                for (#extra_key, #extra_value) in ::core::iter::Iterator::by_ref(&mut self.#iter) {
                     if !#reserved(#extra_key) {
                         return ::core::option::Option::Some((
                             ::std::borrow::Cow::Borrowed(#extra_key),
@@ -1025,12 +1022,8 @@ fn ready_body(
             let slot = wrapper_slot(wrappers, field);
             quote! { self.#slot.0.#field_ident.is_some() }
         }
-        SerPlan::SkipIf(path) => {
-            let data = data.expect("plain field");
-            quote! { !#path(&self.#data.#field_ident) }
-        }
-        SerPlan::Flatten { .. } | SerPlan::DeriveAdapter { .. } => {
-            unreachable!("builder output has no flatten or derive adapters")
+        SerPlan::SkipIf(_) | SerPlan::Flatten { .. } | SerPlan::DeriveAdapter { .. } => {
+            unreachable!("builder output has no skip predicates, flatten or derive adapters")
         }
     }
 }
@@ -1051,19 +1044,6 @@ fn step_body(
                     ::std::borrow::Cow::Borrowed(#lit),
                     &self.#data.#field_ident,
                 ))
-            }
-        }
-        SerPlan::SkipIf(path) => {
-            let data = data.expect("plain field");
-            quote! {
-                if #path(&self.#data.#field_ident) {
-                    ::core::option::Option::None
-                } else {
-                    ::core::option::Option::Some((
-                        ::std::borrow::Cow::Borrowed(#lit),
-                        &self.#data.#field_ident,
-                    ))
-                }
             }
         }
         SerPlan::Optional { omit_none: true } => {
@@ -1111,8 +1091,8 @@ fn step_body(
                 }
             }
         }
-        SerPlan::Flatten { .. } | SerPlan::DeriveAdapter { .. } => {
-            unreachable!("builder output has no flatten or derive adapters")
+        SerPlan::SkipIf(_) | SerPlan::Flatten { .. } | SerPlan::DeriveAdapter { .. } => {
+            unreachable!("builder output has no skip predicates, flatten or derive adapters")
         }
     }
 }

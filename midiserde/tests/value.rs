@@ -152,6 +152,39 @@ fn non_negative_i64_replays_like_parsed_json() {
     );
 }
 
+fn nested_arrays(depth: usize) -> miniserde::json::Value {
+    let mut text = String::new();
+    for _ in 0..depth {
+        text.push('[');
+    }
+    text.push('0');
+    for _ in 0..depth {
+        text.push(']');
+    }
+    json::from_str(&text).unwrap()
+}
+
+fn nested_objects(depth: usize) -> miniserde::json::Value {
+    let mut text = String::new();
+    for _ in 0..depth {
+        text.push_str("{\"a\":");
+    }
+    text.push('0');
+    for _ in 0..depth {
+        text.push('}');
+    }
+    json::from_str(&text).unwrap()
+}
+
+#[test]
+fn from_value_accepts_128_containers_and_rejects_129() {
+    use miniserde::json::Value;
+    for nested in [nested_arrays, nested_objects] {
+        assert!(from_value::<Value>(&nested(128)).is_ok());
+        assert!(from_value::<Value>(&nested(129)).is_err());
+    }
+}
+
 #[test]
 fn out_of_range_signed_values_are_rejected() {
     use miniserde::json::{Number, Value};

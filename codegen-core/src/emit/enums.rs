@@ -65,7 +65,7 @@ pub fn emit(plan: &Plan, body: &EnumPlan) -> TokenStream {
         });
     }
 
-    const_item(plan.allow_deprecated, false, items)
+    const_item(plan, items)
 }
 
 fn classify_fns(
@@ -88,7 +88,7 @@ fn classify_fns(
             },
             EnumUnknown::Other(other) => quote! {
                 fn #name(#text: &::core::primitive::str) -> #ident {
-                    #ident::#other(#text.to_owned())
+                    #ident::#other(::std::borrow::ToOwned::to_owned(#text))
                 }
             },
         };
@@ -153,10 +153,10 @@ fn classify_fns(
                 if #at < KEYS.len() && KEYS[#at].0 == #text {
                     match KEYS[#at].1 {
                         #(#arms)*
-                        _ => #ident::#other(#text.to_owned()),
+                        _ => #ident::#other(::std::borrow::ToOwned::to_owned(#text)),
                     }
                 } else {
-                    #ident::#other(#text.to_owned())
+                    #ident::#other(::std::borrow::ToOwned::to_owned(#text))
                 }
             }
         },
@@ -203,7 +203,7 @@ fn classify_fn(
                     fn #fn_name(#text: &::core::primitive::str) -> #ident {
                         match #text {
                             #(#arms)*
-                            _ => #ident::#other(#text.to_owned()),
+                            _ => #ident::#other(::std::borrow::ToOwned::to_owned(#text)),
                         }
                     }
                 }

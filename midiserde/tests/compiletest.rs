@@ -55,6 +55,13 @@ fn attribute_mistake_warnings_can_be_allowed() {
     t.pass("tests/warnings_allowed/*.rs");
 }
 
+#[cfg(feature = "macros")]
+#[test]
+fn derives_compile_under_deny_warnings() {
+    let t = trybuild::TestCases::new();
+    t.pass("tests/deny_warnings/*.rs");
+}
+
 #[cfg(all(feature = "macros", feature = "stream"))]
 #[test]
 fn streaming_accepts_recursive_types() {

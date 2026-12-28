@@ -25,6 +25,7 @@ fn empty_where() -> WhereClause {
 
 /// What to do with object keys that no field claims.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum UnknownFields {
     Ignore,
     Reject,
@@ -33,6 +34,7 @@ pub enum UnknownFields {
 
 /// What to do with an enum string that matches no known variant.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Unknown {
     Reject,
     StringVariant(String),

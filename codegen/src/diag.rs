@@ -5,6 +5,7 @@ use std::fmt;
 
 /// Where a descriptor came from. The location is opaque text, not a file read.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Origin {
     pub source: String,
     pub location: String,
@@ -21,6 +22,7 @@ impl Origin {
 
 /// A name plus the origin to print, if the caller supplied one.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Site {
     pub name: String,
     pub origin: Option<Origin>,
@@ -28,6 +30,7 @@ pub struct Site {
 
 /// One problem found while checking a model.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Diagnostic {
     pub code: &'static str,
     pub model: String,

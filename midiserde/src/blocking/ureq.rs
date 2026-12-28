@@ -32,11 +32,11 @@
 //! The `ureq` feature depends on ureq 3.6 or newer. The send-loop behaviour
 //! below was measured on ureq 3.6.0 and is not a promise about other 3.x
 //! releases. That version keeps calling `read` if a reader returns `Ok(0)`
-//! before a `Content-Length` the caller set by hand. These helpers never do
-//! that: a sized reader fails before it would hand over the last declared
-//! byte, and a caller-supplied length is rejected. After a read error or a
-//! panic in `read`, ureq 3.6.0 drops the connection, so the next request opens
-//! a new one.
+//! before a `Content-Length` the caller set by hand; ureq 3.6.1 returns an
+//! error instead. These helpers never do that: a sized reader fails before it
+//! would hand over the last declared byte, and a caller-supplied length is
+//! rejected. After a read error or a panic in `read`, ureq 3.6.0 drops the
+//! connection, so the next request opens a new one.
 //!
 //! ureq does not follow a 307 or 308 for a request that has a body, so these
 //! helpers do not read the value twice for a redirect. The caller gets

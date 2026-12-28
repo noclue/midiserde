@@ -491,7 +491,7 @@ An `OwnedJsonReader` would let a function return a body or response built from d
 
 ## 12. To Verify Before Depending On It
 
-1. **ureq with a short body.** If a reader returns `Ok(0)` before the declared `content-length`, the ureq send loop (`run.rs:500-537`) does not seem to stop on `SendBody::ended`, and may spin. Our sized reader never does this (§7.3), and the helpers refuse any caller-set `content-length` or `transfer-encoding` (§8). A hand-built `SendBody::from_reader` with a wrong length might. Test it, and report upstream if it spins.
+1. **ureq with a short body.** If a reader returns `Ok(0)` before the declared `content-length`, the ureq send loop (`run.rs:500-537`) does not seem to stop on `SendBody::ended`, and may spin. Our sized reader never does this (§7.3), and the helpers refuse any caller-set `content-length` or `transfer-encoding` (§8). A hand-built `SendBody::from_reader` with a wrong length might. Test it, and report upstream if it spins. *Result:* 3.6.0 spins; 3.6.1 returns an error ("request body is shorter than content-length").
 2. **ureq after an error or panic in `read`.** Whether the connection is dropped and not returned to the pool. It must not be reused.
 3. **tiny_http after an error in `respond`.** Whether the connection is closed or kept alive. After a short sized body it must not serve the next request on the same socket.
 4. **Read sizes.** The `read` sizes tiny_http actually uses on the identity and the chunked path. std's `io::copy` buffer size, and its special case for a `BufWriter` destination, decide this.

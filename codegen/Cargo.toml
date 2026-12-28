@@ -17,6 +17,8 @@ midi-codegen-core.workspace = true
 syn = { version = "3", features = ["full"] }
 quote = "1"
 proc-macro2 = "1"
+# Exact: 0.3.2 needs edition 2024, which Rust 1.71 cannot read. Output would also
+# change under checked-in files.
 prettyplease = "=0.3.0"
 
 [dev-dependencies]
