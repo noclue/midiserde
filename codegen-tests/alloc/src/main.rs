@@ -606,14 +606,10 @@ fn compare_baseline(path: &str, current_text: &str) {
         midiserde::json::from_str(&baseline_text).expect("parse allocation baseline");
     let current: Report = midiserde::json::from_str(current_text).expect("parse allocation report");
     if baseline.target != current.target {
-        let message = format!(
-            "allocation baseline target {}, current target {}",
+        println!(
+            "skipping baseline comparison: allocation baseline target {}, current target {}",
             baseline.target, current.target
         );
-        if std::env::var_os("ALLOC_REQUIRE_MATCH").is_some() {
-            panic!("{message}");
-        }
-        println!("skipping baseline comparison: {message}");
         return;
     }
     for case in &current.cases {

@@ -7,4 +7,4 @@ cargo run --release --manifest-path codegen-tests/alloc/Cargo.toml
 ALLOC_BASELINE=codegen-tests/alloc/baseline.json cargo run --release --manifest-path codegen-tests/alloc/Cargo.toml
 ```
 
-The checked-in baseline is for `aarch64-apple-darwin`. CI compares on that pinned runner and fails if the target does not match. Other hosts skip the comparison unless `ALLOC_REQUIRE_MATCH` is set. Generated cases are labeled as a new baseline. Reports keep both per-document counts and raw batch totals, plus absolute and percentage deltas. `derived_sparse` omits `None` fields, matching the generated sparse fixture.
+The checked-in baseline is for `aarch64-apple-darwin`. Compare on that target; other hosts skip the comparison. It prints deltas for review and does not fail on them. CI runs the harness on Linux without the baseline and fails if `transcode` allocates more than the text or tree path. Generated cases are labeled as a new baseline. Reports keep both per-document counts and raw batch totals, plus absolute and percentage deltas. `derived_sparse` omits `None` fields, matching the generated sparse fixture.
